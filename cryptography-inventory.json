@@ -3,11 +3,11 @@
   "entries": [
     {
       "id": "test-support-p256-certificate-keys",
-      "purpose": "Private keys for the certificate authorities and server leaves that the SwiftTLSKitTestSupport product makes for tests. P-256 is the curve a test authority and leaf get unless the test asks for P-384, so that handshakes against P-256 certificates, TLS 1.2 ones included, can still be tested. Test support only: the SwiftTLSKit product creates no key.",
+      "purpose": "Private keys for the certificate authorities and server leaves that the SwiftTLSKitTestSupport product makes for tests. A test authority and a test leaf are P-256 unless the test names P-384. Test support only: the SwiftTLSKit product creates no key.",
       "algorithm": "ECDSA over P-256 with SHA-256 (P256.Signing). P-384 with SHA-384 is the alternative, by keyCurve: .p384.",
       "location": "Generated in memory for each test from the random generator the test passes in. Never stored by the package, and trusted by nothing outside a test.",
       "verifier": "The TLS peer inside the same test",
-      "dictatedBy": "No third party. Test certificates have to be able to match the certificates the package is tested against, and P-256 leaves are still in use; the P-256 default for test certificates is the package's own choice.",
+      "dictatedBy": "No third party and no outside source: our choice, read from the code. P-256 stays the default because the deterministic tests are built on it: TestSupportTests checks default leaves against published P-256 base-point values, P384LeafTests asserts that the default is still P-256, and a P-384 key draws 48 bytes from the injected generator where a P-256 key draws 32, so a changed default changes every key, serial number and digest a seeded test derives, here and in the packages that use the product. The default no longer matches the package's own TLS defaults: under TLS 1.2 a client on the restricted group list refuses a P-256 leaf (HandshakeTests.clientMinimumVersion uses a P-384 leaf for that reason), so a default test leaf is accepted only under TLS 1.3 or with a wider group list.",
       "rotation": "None needed: a key lasts for one test.",
       "owner": "package maintainer",
       "reviewBy": "2027-06-08",

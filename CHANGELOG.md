@@ -76,10 +76,11 @@ Everything under Added is additive.
   *Connecting as a Client*.
 - **`cryptography-inventory.json`.** Records the one classical-algorithm use the `crypto-algorithm`
   checker reports, with an owner and a review date (2027-06-08): `P256.Signing` in
-  `SwiftTLSKitTestSupport`'s `TestKeyMaterial.swift`, the keys of test authorities and leaves. They
-  are kept so that handshakes against P-256 certificates, TLS 1.2 ones included, can still be
-  tested; the entry says that no third party dictates this and that P-256 is still the default
-  curve for a test certificate. Both sites are now counted as covered. No code change.
+  `SwiftTLSKitTestSupport`'s `TestKeyMaterial.swift`, the keys of test authorities and leaves. The
+  entry says that no third party dictates this, that P-256 is still the default curve for a test
+  certificate because the seeded tests are built on it, and that this default no longer matches
+  the package's TLS defaults: under TLS 1.2 a client on the restricted group list refuses a P-256
+  leaf. Both sites are now counted as covered. No code change.
 
 
 ## [1.1.0] - 2026-11-23

@@ -60,7 +60,9 @@ written, tested and corrected in one place.
   This package's own tests add `NIOPosix` and `NIOEmbedded`.
 - **Public interface and NIO:** the NIO types left in it are `ChannelPipeline.SynchronousOperations`,
   `any ChannelHandler`, and NIOSSL's `TLSConfiguration` in `ClientTrust.makeTLSConfiguration`.
-  A move to NIO 3 or NIOSSL 3 would be package 2.0 (`StabilityPolicy.md`).
+  ~~A move to NIO 3 or NIOSSL 3 would be package 2.0 (`StabilityPolicy.md`).~~ 2.0.0 came first,
+  for another reason (two defaults; see Current Status), and is still on NIO 2 and NIOSSL 2. A
+  move to NIO 3 or NIOSSL 3 would be the next major version.
 - **Repository:** public since 2026-11-13, so that CI runs on GitHub's hosted runners.
 - **No dependency on any other package of the owner's, and no logging dependency.** The first
   is why the test-support product ships its own seeded generator (`SeededGenerator`) rather
@@ -99,8 +101,8 @@ Sources/SwiftTLSKitTestSupport/
 ├── TestAuthority.swift             an authority, and the leaves it issues
 ├── TestLeaf.swift                  a leaf, its PEM and digests, serverContext(options:now:)
 ├── TestInstant.swift               the fixed dates, and why they are those dates
-├── TestKeyMaterial.swift           the injected generator; TestKeyCurve (P-256, P-384);
-│                                   TestCertificateError
+├── TestKeyMaterial.swift           the injected generator; TestKeyCurve (P-384, the default
+│                                   since 2.0.0, and P-256 by name); TestCertificateError
 ├── SeededGenerator.swift           SplitMix64 for a test to seed; not for secrets
 └── InMemoryServerIdentity.swift    a renewable identity and a reloader, with no files
 ```
@@ -115,7 +117,7 @@ Sources/SwiftTLSKitTestSupport/
 | `ServerIdentityError` | Typed refusals from loading: unreadable, not a regular file, too large, key permissions, key owned by another user, key in a writable directory, key with an ACL (macOS), empty or damaged chain, damaged key, key mismatch, expired, not yet valid |
 | `CertificateSummary` | Leaf subject alternative names (DNS and addresses; IPv6 as RFC 5952), validity, certificate and public-key SHA-256 |
 | `ServerTLSOptions`, `MinimumTLSVersion` | TLS 1.2 minimum (or 1.3 only), ALPN list, key-exchange groups |
-| `KeyExchangeGroups` | Which key-exchange groups a server or client context offers: `.postQuantumHybridAndP384` (X25519MLKEM768, secp384r1) or `.libraryDefault` (swift-nio-ssl's list). Two values, no initialiser |
+| `KeyExchangeGroups` | Which key-exchange groups a server or client context offers: `.postQuantumHybridAndP384` (X25519MLKEM768, secp384r1; the default since 2.0.0) or `.libraryDefault` (swift-nio-ssl's list; the default through 1.1.0). Two values, no initialiser |
 | `ServerTLSContext` | The server context and `makeHandler()` / `addHandler(to:)`. The `NIOSSLContext` is `package`-level |
 | `ReloadableServerTLS`, `ReloadMode`, `ReloadOutcome` | Owns the current context; `reload()`, `reloadIfChanged()` (chain and key file), `reloadOnEach(_:mode:report:)` |
 | `SuggestedLogLevel` | What `ReloadOutcome.suggestedLogLevel` returns: info, notice, warning |
@@ -126,7 +128,7 @@ Sources/SwiftTLSKitTestSupport/
 | `ClientHandshakeFailure` | Classifies a failed client handshake: not trusted, hostname mismatch, pin mismatch, peer does not speak TLS, no shared version, other |
 | `BindExposure` | Classifies a bind host and TLS flag as TLS, loopback plaintext, or exposed plaintext |
 | `isLoopback(host:)` | The one definition of loopback, for a bind host or a dial host |
-| `TestAuthority`, `TestLeaf`, `TestInstant`, `TestKeyCurve` (test support) | Certificates generated when tests run, from an injected generator, dated before Apple's 825-day rule; keys on P-256 (the default) or P-384 |
+| `TestAuthority`, `TestLeaf`, `TestInstant`, `TestKeyCurve` (test support) | Certificates generated when tests run, from an injected generator, dated before Apple's 825-day rule; keys on P-384 (the default since 2.0.0) or, asked for by name, P-256 (the default through 1.1.0) |
 | `InMemoryServerIdentity` (test support) | A server context and a renewable reloader built from memory |
 | `SeededGenerator` (test support) | SplitMix64 from a seed, for `TestAuthority`'s `generator:`; predictable by design, never for a secret |
 
@@ -207,7 +209,7 @@ Tests (a consumer's, and this package's)
     at the next reload. It can refuse a server that used to start; the message says how to fix it.
 18. **Enumerations are closed.** A new case is a major version; a new capability (client
     certificates, encrypted keys) arrives as a new type. The last cases were added before
-    1.0. The text of a `description` is not API.
+    1.0. The text of a `description` is not API. (2.0.0 was a major version and added none.)
 19. **The public interface names as little of NIO as it can.** NIOSSL's context and parsed
     certificates are `package`-level; handlers are `any ChannelHandler`. `makeHandlers` is
     `package`, since a pinned trust has two handlers and a caller who added one lost the pin.
@@ -216,6 +218,15 @@ Tests (a consumer's, and this package's)
     tests compare it with swift-certificates. A name that cannot be printed safely is left out.
 21. **CI builds and tests; the quality gate stays a local hook.** `quality-gate` is the owner's
     tool and is not installed on runners.
+22. **A default is part of what a declaration means, and changing one is a major version.**
+    2.0.0 changed two (the key-exchange group list, the curve of a test key) and no signature.
+    The first was prepared as an exception inside 1.x, as a security change in the allowed
+    direction; the owner's decision was that a default which can refuse an existing connection
+    is breaking whatever its direction, and it was released as 2.0.0.
+23. **The package's defaults agree with each other.** With nothing named, the test leaf is on a
+    curve the default client accepts under every TLS version: P-384, since the default group
+    list has secp384r1 and not secp256r1. P-256 stays in test support by name, to test what the
+    lists do with one.
 
 The reasoning for each, and where the code forced a deviation from the first design, is in
 `Sources/SwiftTLSKit/SwiftTLSKit.docc/DesignNotes.md`.
@@ -270,8 +281,10 @@ The reasoning for each, and where the code forced a deviation from the first des
     fixes; the owner's rule is to stay current), not a finding specific to this package. No source
     or public API change; the 205 tests pass unchanged on 5.1.2. A package that depends on
     SwiftTLSKit 1.1.0 must itself allow swift-crypto 5.1.2 or later.
-- [x] **Unreleased, 2026-12-08, on `feat/pq-groups-multipin`** (not merged, not tagged) — for a
-  move away from 256-bit curves:
+- [x] **2.0.0, prepared 2026-12-08 on `release/2.0.0`; not tagged and not pushed when this was
+  written** — a move away from 256-bit curves. (The first four items were written as
+  "Unreleased, on `feat/pq-groups-multipin` (not merged, not tagged)"; that branch is on `main`
+  since, and they are in this release.)
   - [x] `KeyExchangeGroups`, opt-in through new forms of `ServerTLSOptions.init`,
     `ClientTLSContext.init` and `ClientTrust.makeTLSConfiguration`; handshake tests on both sides
     that read the negotiated group from the ServerHello, since swift-nio-ssl does not expose it
@@ -282,9 +295,26 @@ The reasoning for each, and where the code forced a deviation from the first des
     this package
   - [x] **The restricted list is the default** (the last commit on the branch, separate so that it
     can be dropped): a context that names no list offers X25519MLKEM768 and secp384r1 only, and
-    `.libraryDefault` is the named way back. A behaviour change inside 1.x, recorded as the one
-    exception in `StabilityPolicy.md`. **Not done before it: a survey of what the adopters'
-    clients dial.**
+    `.libraryDefault` is the named way back. ~~A behaviour change inside 1.x, recorded as the one
+    exception in `StabilityPolicy.md`.~~ It was not dropped, and it did not ship inside 1.x: the
+    owner's decision was that a default which can refuse existing connections is a breaking
+    change, so the release is 2.0.0 and not 1.2.0. `StabilityPolicy.md` is now *What 2.x
+    promises* and says so. **Not done before it, and still not done: a survey of what the
+    adopters' clients dial.**
+  - [x] **Test support issues P-384 keys unless a test names P-256**, so that the defaults agree:
+    a default client refused a default (P-256) test leaf under TLS 1.2. Breaking for a consumer
+    with values pinned from a seeded generator, since a P-384 key draws 48 bytes where a P-256
+    key drew 32; `keyCurve: .p256` for the authority and each leaf gives the 1.x values back,
+    held against a certificate 1.x issued. This repository had no such literal; its scripted
+    tests now script 48-byte draws, the tests that need a P-256 leaf ask for one, and
+    `P256LeafTests` keeps the kit held to a P-256 leaf now that the rest of the suite is not on
+    one.
+  - [x] `cryptography-inventory.json`: the test-support `P256.Signing` entry, now recorded as
+    opt-in. The `crypto-algorithm` checker is not in the installed gate (3.14.1), so the entry
+    has not been checked by the tool on this branch.
+  - [x] Verified: macOS arm64, Swift 6.4.3, 258 tests. **Not run on this branch:** Linux
+    (`scripts/linux-test.sh`), the Musl build, the iOS, tvOS and visionOS device builds, and
+    every adopter.
 
 ### What's Next
 - [x] ~~First adopter (see Roadmap, Phase 2). Nothing depends on this package yet.~~ — six
@@ -322,6 +352,15 @@ The reasoning for each, and where the code forced a deviation from the first des
   `main` is on SwiftHTTPService beta.4; the rest still carry `exact` pins until that release lands.
   A package that requires SwiftTLSKit `from: "1.0.0"` cannot resolve alongside a SwiftHTTPService that
   pins the beta exactly, so these have to move in that order.
+- [ ] Tag `2.0.0` on `release/2.0.0` once it is on `main`, and push. Before the tag: run Linux
+  (`scripts/linux-test.sh`) and the device builds, which this branch has not had.
+- [ ] Survey which outside servers the adopters' clients dial and what those servers offer.
+  SwiftPenTest is the known case: it is a client whose purpose is to dial servers other people
+  run, and it builds its contexts without naming a list.
+- [ ] Move the adopters to 2.0.0. None receives it until it changes its requirement (most are
+  `.upToNextMinor(from: "1.1.0")`, two are `from: "1.1.0"`). SwiftHTTPService has to move
+  first, with a release of its own: every package that also depends on it is held below 2.0.0
+  by its requirement.
 - [x] ~~Build and test on Linux, then declare it.~~ Done 2026-11-11 (PR #4): all four Linux jobs
   green first time, 135 tests. The plan had expected failures to fix; there were none. (Glibc only: see 1.0.1
   for the Musl failure that CI did not build. The suite is 203 tests on Linux and 205 on macOS by 1.0.1.)
@@ -355,12 +394,13 @@ The reasoning for each, and where the code forced a deviation from the first des
 - Pinning is judged after the handshake, not during it (decision 8).
 - The key-exchange group a connection negotiated is not reported: swift-nio-ssl does not expose
   it. A refusal for want of a shared group reaches a client as `ClientHandshakeFailure.other`,
-  with BoringSSL's `SSLV3_ALERT_HANDSHAKE_FAILURE`; the enum is closed for 1.x.
+  with BoringSSL's `SSLV3_ALERT_HANDSHAKE_FAILURE`; the enum is closed ~~for 1.x~~, and 2.0.0,
+  which could have added a case, did not: the alert does not say what the server disliked.
 - Under TLS 1.2 the group list is also the list of curves a certificate may be on. A TLS 1.2
   client without secp384r1 cannot be served a P-384 leaf on any list, and a client on the
   restricted list does not connect to a TLS 1.2-only server with a P-256 leaf. Both are held by
   tests. Which outside servers the adopters' *clients* dial, and what those servers offer, has not
-  been surveyed.
+  been surveyed, and 2.0.0 was prepared without that survey.
 
 ---
 
@@ -515,6 +555,19 @@ freeze; the security review; documentation), and the review found more than the 
   pins `.upToNextMinor`. Recorded in the proposal where it was corrected.
 - [x] ~~`1.0.0-beta.1`~~ tagged 2026-11-13; the adopters moved to it; `1.0.0` tagged 2026-11-14.
 
+### Phase 6: 2.0.0 — the defaults (prepared 2026-12-08, tag pending)
+None of this was on the roadmap; it came from a decision to move away from 256-bit curves.
+- [x] ~~`KeyExchangeGroups`, opt-in~~ — shipped as planned, then:
+- [x] ~~The restricted list as the default, as an exception inside 1.x~~ — shipped as the
+  default, but **not** inside 1.x. The plan recorded it as "the one exception" to the stability
+  policy and argued that a stricter default is a security change in the allowed direction. That
+  was wrong about what makes a change breaking, and the release is a major version.
+- [x] ~~Keep P-256 as the test-support default, "because the deterministic tests are built on
+  it"~~ (the inventory's wording on 2026-12-08, earlier the same day) — reversed for 2.0.0. The
+  cost it named was real: every seeded value moves. It was accepted, in a major version, so that
+  the package's defaults stop disagreeing under TLS 1.2.
+- [ ] Tag, after Linux and the device builds; survey the clients; move the adopters (What's Next).
+
 ### Future
 - Pinning during the handshake, if NIOSSL stabilises its additional-verification callback.
 - Checking who owns the directories above a key.
@@ -530,7 +583,19 @@ freeze; the security review; documentation), and the review found more than the 
 
 ---
 
-**Last Updated:** 2026-12-08, for the unreleased work on `feat/pq-groups-multipin`: module tree
+**Last Updated:** 2026-12-08 (later), reconciling for 2.0.0 on `release/2.0.0`, before any tag:
+Technology Stack (the NIO 3 line said "would be package 2.0"; struck through, 2.0 came first),
+module tree and Key Types (the default curve and the default group list), decisions 22 and 23,
+Current Status (the "Unreleased, on `feat/pq-groups-multipin`" entry is now the 2.0.0 entry, with
+"a behaviour change inside 1.x" struck through and the test-support default, the inventory and
+what was and was not verified added), What's Next (tag, survey, adopters), two Known limits, and
+a new Phase 6 in the Roadmap. Also reconciled: CHANGELOG 2.0.0 and its link references, README
+(install line, "Moving to 2.0", the test-support curve, and a line that still said the product
+ships no generator, untrue since 0.2.1), `StabilityPolicy.md` (now *What 2.x promises*),
+`DesignNotes.md`, `capability_map.md`, `cryptography-inventory.json`. Not re-audited: the
+adopters (their manifests were read for how they pin; none was built against this branch), the
+Phase 2 table, and Platforms, since Linux and the device builds were not run. Previous entry:
+2026-12-08, for the unreleased work on `feat/pq-groups-multipin`: module tree
 (`KeyExchangeGroups.swift`, `TestKeyCurve`), Key Types (`KeyExchangeGroups`, the pin list, P-384 in
 test support), a Current Status entry, and two Known limits (the negotiated group is not
 observable through NIOSSL; the TLS 1.2 interaction between group list and leaf curve). Not

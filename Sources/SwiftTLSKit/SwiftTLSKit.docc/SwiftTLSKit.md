@@ -34,7 +34,7 @@ Start with <doc:ServingTLS> for a server and <doc:ConnectingAsAClient> for a cli
 To test against it, the package has a second product, `SwiftTLSKitTestSupport`: a certificate
 authority and server certificates generated when the tests run, and a server context built
 from them in memory, so that a test target needs neither a certificate library of its own nor
-a private key on disk.
+a private key on disk. Its keys are on P-384 unless a test asks for P-256.
 
 ## Topics
 

@@ -82,8 +82,8 @@ func reachingAnOlderServer(trust: ClientTrust) throws -> ClientTLSContext {
 
 A server with neither group refuses the handshake, which reaches the client as
 ``ClientHandshakeFailure/other(_:)`` carrying BoringSSL's `SSLV3_ALERT_HANDSHAKE_FAILURE`; there is
-no case of its own, because the enumeration is closed for 1.x and the alert does not say which
-part of the offer the server disliked. Under TLS 1.2 the same list is also the curves the client
+no case of its own, because the alert does not say which part of the offer the server
+disliked. Under TLS 1.2 the same list is also the curves the client
 accepts a certificate on, so a restricted client and a TLS 1.2-only server with a P-256 leaf do
 not connect. Know which servers a client dials: a server someone else runs may offer only x25519
 and secp256r1, and a client built without naming a list will not reach it.

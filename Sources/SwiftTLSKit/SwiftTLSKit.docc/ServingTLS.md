@@ -216,7 +216,9 @@ Three things to know about the restricted list on a server that outside clients 
 - **Under TLS 1.2 the group list is also the list of curves a certificate may be on.** A TLS 1.2
   client that does not offer secp384r1 cannot be served a P-384 leaf, whatever the server's list
   (BoringSSL: `WRONG_CURVE`); and a client on the restricted list will not accept a P-256 leaf from
-  a server that speaks only TLS 1.2. Under TLS 1.3 the two are independent.
+  a server that speaks only TLS 1.2. Under TLS 1.3 the two are independent. (It is why
+  `SwiftTLSKitTestSupport` issues P-384 leaves unless a test names P-256: the leaf a test gets by
+  default is one a default client accepts under either version.)
 
 The package cannot report which group a connection settled on: swift-nio-ssl does not expose it.
 The package's tests read it from the ServerHello on the wire.

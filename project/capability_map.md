@@ -2,7 +2,7 @@
 
 **Purpose:** Scannable inventory of what this project can do — feature areas, key types, external interfaces, and application domains.
 
-**Last reviewed:** 2026-11-13
+**Last reviewed:** 2026-12-08 (for 2.0.0: `KeyExchangeGroups`, `TestKeyCurve`)
 
 > **Format reference:** See `development-guidelines/rules/capability_map.md` for field definitions,
 > naming conventions, and maintenance rules.
@@ -17,9 +17,9 @@
 
 ## Serving TLS
 
-**Key types:** `ServerTLSContext`, `ServerTLSOptions`, `MinimumTLSVersion`
+**Key types:** `ServerTLSContext`, `ServerTLSOptions`, `MinimumTLSVersion`, `KeyExchangeGroups`
 **Interfaces:** Swift library API; produces a TLS handler (`any ChannelHandler`)
-**Applications:** Adding TLS to a SwiftNIO server's connections with one line.
+**Applications:** Adding TLS to a SwiftNIO server's connections with one line; offering only X25519MLKEM768 and secp384r1 for key exchange unless swift-nio-ssl's wider list is asked for by name (servers and clients alike).
 **Dependencies:** swift-nio, swift-nio-ssl
 
 ## Reload without restart
@@ -43,7 +43,7 @@
 
 ## Test support
 
-**Key types:** `TestAuthority`, `TestLeaf`, `TestInstant`, `InMemoryServerIdentity`, `SeededGenerator`, `TestCertificateError`
+**Key types:** `TestAuthority`, `TestLeaf`, `TestKeyCurve`, `TestInstant`, `InMemoryServerIdentity`, `SeededGenerator`, `TestCertificateError`
 **Interfaces:** Swift library API, product `SwiftTLSKitTestSupport`; for test targets
-**Applications:** Generating a certificate authority and server certificates when tests run, from an injected generator; serving and reloading them from memory so no private key is written to disk; dates that stay outside Apple's 825-day rule.
+**Applications:** Generating a certificate authority and server certificates when tests run, from an injected generator, on P-384 by default or on P-256 by name; serving and reloading them from memory so no private key is written to disk; dates that stay outside Apple's 825-day rule.
 **Dependencies:** swift-certificates, swift-asn1, swift-crypto

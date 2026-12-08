@@ -96,7 +96,8 @@ public struct ServerTLSContext: Sendable {
 
     /// The NIOSSL context the handlers are made from.
     ///
-    /// Not public: a NIOSSL type in the public interface ties every 1.x release to NIOSSL 2, and
+    /// Not public: a NIOSSL type in the public interface ties every release of a major version
+    /// to NIOSSL 2, and
     /// nothing outside this package builds a handler other than with ``makeHandler()``. The
     /// package's own tests compare it, to show that a reload that changed nothing kept it.
     package let sslContext: NIOSSLContext

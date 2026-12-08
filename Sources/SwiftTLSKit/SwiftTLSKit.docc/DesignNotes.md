@@ -53,15 +53,33 @@ the reason ``MinimumTLSVersion`` has no case below TLS 1.2: a setting that exist
 someone will reach for, and the list a caller would write by hand is the one with x25519 back in
 it. An empty list cannot be expressed either, so there is no error for one.
 
-It is a structure and not an enumeration because the package's enumerations are closed for 1.x and
-this set is expected to grow. NIOSSL's `NIOTLSCurve` is not in the public interface.
+It is a structure and not an enumeration because the package's enumerations are closed within a
+major version and this set is expected to grow. NIOSSL's `NIOTLSCurve` is not in the public interface.
 
-The restricted list is the default, and the library's is the one that has to be named. That was a
-change of behaviour inside 1.x — a caller who named no list used to get swift-nio-ssl's — and it
-was taken as a security change in the direction <doc:StabilityPolicy> allows: nothing was removed
-or renamed, and what a context accepts got narrower, not wider. What it can break is a handshake
-with a peer that has only x25519 and secp256r1, which is exactly the peer the list is for
-refusing; the way back is one argument.
+The restricted list is the default, and the library's is the one that has to be named. That is a
+change of behaviour — through 1.1.0 a caller who named no list got swift-nio-ssl's — and it is why
+the release that carries it is 2.0.0. It was first written up as a change inside 1.x, on the
+argument that nothing was removed or renamed and that what a context accepts got narrower, not
+wider, which is the direction <doc:StabilityPolicy> allows a security change to go. That was not
+accepted: a default that refuses a handshake that used to succeed breaks a consumer whether or not
+anything stops compiling. What it can break is a handshake with a peer that has only x25519 and
+secp256r1, which is exactly the peer the list is for refusing; the way back is one argument.
+
+### A test key is on P-384 unless a test names P-256
+
+`SwiftTLSKitTestSupport` issued P-256 keys by default through 1.1.0. Once the restricted list was
+the default, that left the package's own defaults disagreeing with each other: under TLS 1.2 a
+client's group list is also the curves it accepts a certificate on, so the default client refused
+the default test leaf there, and a test that named nothing failed for a reason nothing in the test
+mentioned. From 2.0.0 the default curve is P-384, in the same release as the list and for the
+same reason it is a major version: every key, serial number and public-key digest a seeded test
+derives from a default authority or leaf moved, because a P-384 key draws 48 bytes from the
+generator where a P-256 key draws 32.
+
+P-256 stays, by name. Most certificates in use are on it, so the package's tests still load,
+serve, pin and reload one; it is how the tests show what the restricted list does with one under
+TLS 1.2; and naming it for an authority and each of its leaves gives a consumer the values 1.x
+gave, which the package checks against a certificate 1.x issued.
 
 The existing initialisers and `makeTLSConfiguration` kept their signatures; each has a second form
 that takes the list, with no default for it, so the two never compete for the same call.
@@ -299,6 +317,8 @@ uses the string to decide *that* the peer is an address; the address checked is 
   anyone else is not examined. See <doc:StabilityPolicy>.
 - The key-exchange group a connection negotiated. NIOSSL does not expose it.
 - A handshake-failure case for "no shared key-exchange group". The server's refusal is a generic
-  `handshake_failure` alert, and ``ClientHandshakeFailure`` is closed for 1.x.
+  `handshake_failure` alert, and ``ClientHandshakeFailure`` is closed. (2.0.0 was a major
+  version and could have added the case. It did not: the alert does not say which part of the
+  offer the server disliked, so a case named for the group would claim more than is known.)
 - A way to read the peer certificate's fingerprint after a client handshake. Tests that want
   it still reach for `NIOSSLClientHandler.peerCertificate`.

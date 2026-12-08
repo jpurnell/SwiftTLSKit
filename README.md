@@ -22,7 +22,8 @@ no event loops, no listener framework.
   generic iOS, tvOS and visionOS devices with `xcodebuild`. Also built and tested on Linux
   (x86_64 and arm64, Swift 6.2 and the newest stable toolchain) by CI
   (`.github/workflows/ci.yml`), and verifiable without GitHub: `scripts/linux-test.sh` runs the
-  suite on any Linux host you can ssh to (x86_64, Swift 6.4.2 and 6.2.4, 203 tests, as of 1.0.1). Builds against Musl
+  suite on any Linux host you can ssh to (x86_64, Swift 6.4.2 and 6.2.4, 203 tests, as of 1.0.1;
+  the changes in 2.0.0 were run on macOS arm64 only, 258 tests). Builds against Musl
   (`x86_64-swift-linux-musl`, `aarch64-swift-linux-musl`) as of 1.0.1; the static SDK cannot run
   the test suite, so that is a build check.
 
@@ -30,7 +31,7 @@ no event loops, no listener framework.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/jpurnell/SwiftTLSKit.git", from: "1.0.0"),
+    .package(url: "https://github.com/jpurnell/SwiftTLSKit.git", from: "2.0.0"),
 ],
 targets: [
     .target(name: "MyServer", dependencies: [
@@ -49,11 +50,33 @@ resolves over **SSH** as `git@github.com:jpurnell/SwiftTLSKit.git`; the existing
 whichever form they already had. Use one form throughout a dependency graph, so that the package
 is not named by two URLs.
 
-`from: "1.0.0"` is right from 1.0: a 1.x release does not break source, and *What 1.x promises* in
-the documentation says what that covers, which enumerations are closed, and what is not API.
-(Before 1.0 a minor version could break source, as 0.2.0 did, and `.upToNextMinor` was the safe
-pin. A package that still uses `.upToNextMinor(from: "0.2.1")` stays on 0.2.1 until it changes
-its requirement.)
+`from: "2.0.0"` is right: a 2.x release does not break source, and *What 2.x promises* in the
+documentation says what that covers, which enumerations are closed, and what is not API. A
+package that requires `from: "1.0.0"` or `.upToNextMinor(from: "1.1.0")` stays on 1.x until it
+changes its requirement; 2.0.0 is never selected for it. (Before 1.0 a minor version could break
+source, as 0.2.0 did, and `.upToNextMinor` was the safe pin. A package that still uses
+`.upToNextMinor(from: "0.2.1")` stays on 0.2.1 until it changes its requirement.)
+
+### Moving to 2.0
+
+Nothing stops compiling: no public declaration was removed or reshaped. **Two defaults changed**,
+and the CHANGELOG's 2.0.0 section has the migration in full.
+
+- **A context that names no key-exchange groups offers X25519MLKEM768 and secp384r1 only.** A
+  peer with only x25519 or secp256r1 is refused in the handshake. The old list is one argument
+  away: `keyExchangeGroups: .libraryDefault`, where the context is built. Nobody has surveyed
+  which outside servers adopters' clients dial; check what a server you do not run offers before
+  moving a client that dials it.
+- **Under TLS 1.2 only**, the group list is also the curves a certificate may be on: a P-384
+  leaf cannot be served to a TLS 1.2 client that lacks secp384r1, and a client on the restricted
+  list cannot reach a TLS 1.2-only server whose leaf is on P-256.
+- **`SwiftTLSKitTestSupport` issues P-384 keys unless a test names a curve.** Every key, serial
+  number and public-key digest a seeded test derives from a default authority or leaf has moved.
+  A test with such a value written down either passes `keyCurve: .p256` to the authority and to
+  each leaf, which gives the 1.x values back, or is re-pinned.
+- A package that reaches SwiftTLSKit through another (SwiftHTTPService, SwiftPushHub,
+  IconquerClient) cannot move before that package does: a requirement below 2.0.0 anywhere in the
+  graph excludes it.
 
 ### Moving to 1.0
 
@@ -249,13 +272,16 @@ tls.reload()
 
 - **The generator is yours.** Every key and serial number comes from the one you pass. A
   seeded generator makes a suite reproducible, and makes its test keys public — which is fine
-  for an authority nothing trusts outside a test. The product does not ship a generator.
+  for an authority nothing trusts outside a test. `SeededGenerator` is one, shipped in the
+  product since 0.2.1 so that a test target need not write its own.
 - **Dates are fixed, and chosen.** Certificates run from 1 January 2019 to 2090 by default.
   Apple refuses a server certificate issued from 1 July 2019 with more than 825 days of
   validity whenever the system's roots are consulted, so a long-lived test certificate has to
   be dated before that; `TestInstant` has the dates and the reasoning.
-- **P-256 unless you say otherwise.** `authority.issueLeaf(keyCurve: .p384)` issues a leaf on
-  P-384, and `TestAuthority(commonName:keyCurve:generator:)` puts the authority's own key there.
+- **P-384 unless you say otherwise**, since 2.0.0: the curve the package's default group list
+  accepts under every TLS version. `authority.issueLeaf(keyCurve: .p256)` issues a leaf on P-256,
+  and `TestAuthority(commonName:keyCurve:generator:)` puts the authority's own key there. Under
+  TLS 1.2 a default client refuses a P-256 leaf, which is a thing a test may want to show.
 - **Files when files are the point.** `leaf.chainPEM` and `leaf.privateKeyPEM` are there for
   tests of permissions, missing files and mismatched pairs.
 
@@ -265,7 +291,7 @@ tls.reload()
 swift package generate-documentation --target SwiftTLSKit
 ```
 
-Articles: Serving TLS, Reloading Without Restarting, Connecting as a Client, Design Notes, and What 1.x Promises — what the package will not change, and what it does not do.
+Articles: Serving TLS, Reloading Without Restarting, Connecting as a Client, Design Notes, and What 2.x Promises — what the package will not change, and what it does not do.
 
 ## Development
 

@@ -26,7 +26,7 @@ import NIOSSL
 /// TLS 1.2 handshake on the restricted list is secp384r1 or nothing.
 ///
 /// It is a structure with named values and not an enumeration, so that a list added later is
-/// an addition: the package's enumerations are closed for the whole of 1.x.
+/// an addition: the package's enumerations are closed for the whole of a major version.
 public struct KeyExchangeGroups: Sendable, Hashable {
     private enum Selection: Sendable, Hashable {
         case postQuantumHybridAndP384

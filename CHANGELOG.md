@@ -4,35 +4,118 @@ All notable changes to SwiftTLSKit will be documented in this file.
 
 ## [Unreleased]
 
-Additions for a move away from 256-bit elliptic curves: a restricted key-exchange group list, and
-server leaves on P-384. **One behaviour change, under Changed: the restricted list is the default.**
-Everything under Added is additive.
+## [2.0.0] - 2026-12-08
+
+**Two defaults change, and each can break something that worked on 1.1.0. That is why this is a
+major version.** No public type, function, property or case was removed, renamed or reshaped:
+everything that compiled against 1.1.0 compiles against 2.0.0 unchanged. What changes is which
+handshakes succeed, and which keys the test-support product hands out, when a caller names
+nothing. Everything under Added is additive.
+
+A package requiring `.upToNextMinor(from: "1.1.0")` or `from: "1.1.0"` does not receive 2.0.0
+until it changes its requirement.
+
+### Breaking: a context that names no key-exchange groups offers X25519MLKEM768 and secp384r1 only
+It used to offer swift-nio-ssl's list, which also has x25519 and secp256r1. This applies to
+`ServerTLSOptions()` and so to every `ServerTLSContext` and `ReloadableServerTLS` built with
+default options, to `ClientTLSContext(trust:minimumVersion:applicationProtocols:)`, to
+`ClientTrust.makeTLSConfiguration(minimumVersion:applicationProtocols:)`, and to the test-support
+contexts built on them. No signature changed, so nothing stops compiling:
+- **A server refuses a client that offers only x25519 or secp256r1** (`handshake_failure`; on the
+  server, BoringSSL's `NO_SHARED_GROUP`). curl, Python on OpenSSL and on LibreSSL 2.8.3, and
+  URLSession on macOS 15 and 27 connected to a server offering only these two groups on
+  2026-12-07. No other client has been tried.
+- **A client is refused by a server that offers only x25519 or secp256r1**, and, under TLS 1.2
+  only, does not connect to a server whose leaf is on P-256.
+- **Nobody has surveyed which outside servers adopters' clients dial.** A client that dials a
+  server someone else runs depends on what that server offers, and no list of those servers, or
+  of what they offer, was made before this release. This is the larger of the two risks.
+- The minimum TLS version is unchanged: TLS 1.2 unless raised.
+
+### Breaking: test support issues P-384 keys unless a test names a curve
+`TestAuthority(commonName:notValidBefore:notValidAfter:generator:)` makes an authority whose key is
+on P-384, and `TestAuthority.issueLeaf(dnsNames:ipv4Addresses:notValidBefore:notValidAfter:reusingKeyOf:)`
+issues a leaf with a new P-384 key. Both gave P-256 through 1.1.0. The reason is the first change:
+the package's default group list has secp384r1 and not secp256r1, and under TLS 1.2 a client's group
+list is also the curves it accepts a certificate on, so a default test leaf on P-256 was one the
+package's own default client refused there. The defaults now agree with each other. No signature
+changed. What changes for a consumer of `SwiftTLSKitTestSupport`:
+- **Every value a seeded test derives from a default authority or leaf is different.** A P-384 key
+  draws 48 bytes from the generator where a P-256 key drew 32, so the authority's key, every leaf
+  key, every serial number, and so every `publicKeySHA256` and every public-key pin made from one,
+  has moved, and so has everything drawn after them from the same generator. A test with any of
+  these written down as a literal fails until it is changed (see Migrating).
+- A default authority signs with ECDSA and SHA-384 where it signed with SHA-256, so a certificate
+  it issues says `ecdsa-with-SHA384`, whatever curve the leaf is on.
+- `leaf.privateKeyPEM` from a default leaf is a P-384 key. A test that parses it as
+  `P256.Signing.PrivateKey` fails; `P384.Signing.PrivateKey` reads it.
+- A test with a client held to TLS 1.2 that offers only secp256r1 can no longer be served the
+  default leaf (see the TLS 1.2 caveat below).
+- `issueLeaf(reusingKeyOf:)` is unchanged: a renewal keeps the earlier leaf's key, on whichever
+  curve it is.
+
+### Migrating from 1.1.0
+**To get the old group list back**, name it where the context is built. It is one argument, and
+it is meant to sit beside a comment saying which peer needs it:
+```swift
+// Server
+ServerTLSOptions(minimumVersion: .tls12, applicationProtocols: [], keyExchangeGroups: .libraryDefault)
+// Client
+try ClientTLSContext(
+    trust: trust, minimumVersion: .tls12, applicationProtocols: [], keyExchangeGroups: .libraryDefault)
+// A TLSConfiguration for a library that builds its own handlers
+try trust.makeTLSConfiguration(
+    minimumVersion: .tls12, applicationProtocols: [], keyExchangeGroups: .libraryDefault)
+```
+`KeyExchangeGroups.libraryDefault` is swift-nio-ssl's own list: in 2.37, X25519MLKEM768, x25519,
+secp256r1, secp384r1. Before moving a client that dials a server you do not run, find out what
+that server offers, or name `.libraryDefault` for it; a client that needs neither changes nothing.
+
+**The TLS 1.2 caveat.** Under TLS 1.2 the group list is also the list of curves a certificate may
+be on (RFC 8422 §5.1.1); TLS 1.3 separated the two. So, under TLS 1.2 only:
+- **A P-384 leaf cannot be served to a TLS 1.2 client that lacks secp384r1**, whatever the server's
+  list, `.libraryDefault` included (BoringSSL: `WRONG_CURVE`). This is the leaf's doing and not
+  the list's. It matters to a server that moves its certificate to P-384, and to a test that
+  serves the new default test leaf to such a client.
+- **A client on the restricted list cannot reach a TLS 1.2-only server whose leaf is on P-256.**
+  The server finds its only certificate on a curve the client did not list. `.libraryDefault` on
+  the client is the way to reach it.
+
+Under TLS 1.3 neither applies: a restricted client accepts a P-256 leaf, and a client offering
+only X25519MLKEM768 is served a P-384 one. All of this is held by tests (`KeyExchangeGroupTests`,
+`DefaultKeyExchangeGroupTests`).
+
+**Test support: pass `keyCurve: .p256`, or re-pin.** A consumer of `SwiftTLSKitTestSupport` with
+fingerprints, public-key pins, serial numbers or key bytes pinned from a seeded generator has two
+ways forward:
+- **Keep the old values:** name P-256 for the authority *and* for every leaf it issues:
+  `TestAuthority(commonName:keyCurve: .p256, …generator:)` and `authority.issueLeaf(keyCurve: .p256, …)`.
+  From the same generator in the same state these draw the same bytes in the same order as 1.1.0
+  did, and give the same keys and serial numbers. The package holds itself to that against a
+  certificate 1.x issued (`P256LeafTests.namingP256GivesWhatOneXGaveByDefault`). Naming P-256 for
+  the leaf alone is not enough: the authority's key is drawn first, and a P-384 authority key
+  moves everything after it.
+- **Re-pin:** take the new values and replace the literals. Prefer this unless the test is about
+  P-256: a P-256 leaf is refused by a default client under TLS 1.2.
+
+A test that pins nothing, and reads `leaf.publicKeySHA256` or `leaf.certificateSHA256` from the
+leaf it just issued, needs no change. (`certificateSHA256` was never reproducible from a seed: the
+signature is randomised.) A test that drives the product with a scripted generator, word by word,
+must supply six words for a default key where it supplied four.
+
+In this repository, no test had a fingerprint from a seeded default written down as a literal;
+what moved was the scripted-generator tests, which now script 48-byte draws, and the tests that
+needed a P-256 leaf and now ask for one by name (below).
 
 ### Changed
-- **BEHAVIOUR CHANGE: a context that names no key-exchange groups now offers X25519MLKEM768 and
-  secp384r1 only.** It used to offer swift-nio-ssl's list, which also has x25519 and secp256r1.
-  This applies to `ServerTLSOptions()` and so to every `ServerTLSContext` and `ReloadableServerTLS`
-  built with default options, to `ClientTLSContext(trust:minimumVersion:applicationProtocols:)`, to
-  `ClientTrust.makeTLSConfiguration(minimumVersion:applicationProtocols:)`, and to the test-support
-  contexts built on them. No signature changed, so nothing stops compiling; what changes is which
-  handshakes succeed:
-  - **A server refuses a client that offers only x25519 or secp256r1** (`handshake_failure`).
-    curl, Python on OpenSSL and on LibreSSL 2.8.3, and URLSession on macOS 15 and 27 connected to
-    a server offering only these two groups on 2026-12-07. No other client has been tried.
-  - **A client is refused by a server that offers only x25519 or secp256r1**, and, under TLS 1.2
-    only, does not connect to a server whose leaf is on P-256. **This is the larger risk and has
-    not been surveyed:** a client that dials a server someone else runs depends on what that
-    server offers.
-  - To opt back, name the library's list where the context is built:
-    `ServerTLSOptions(minimumVersion:applicationProtocols:keyExchangeGroups: .libraryDefault)`,
-    `ClientTLSContext(trust:minimumVersion:applicationProtocols:keyExchangeGroups: .libraryDefault)`,
-    `makeTLSConfiguration(minimumVersion:applicationProtocols:keyExchangeGroups: .libraryDefault)`.
-  - It is a change of meaning inside 1.x, which the stability policy otherwise rules out; the
-    policy now records it as the one exception. If that is not acceptable for a minor release,
-    this is a single commit and can be dropped: the list then stays opt-in.
-  - The minimum TLS version is unchanged: TLS 1.2 unless raised.
 - `TestCertificateError.keyGenerationExhausted`'s message no longer says "P-256", since the key it
-  could not make may now be either. The case and its payload are unchanged.
+  could not make may be on either curve. The case and its payload are unchanged.
+- `cryptography-inventory.json`: the entry for `P256.Signing` in test support now says that P-256
+  is issued only when a test asks for it, and why it remains. The schema, owner and review date
+  (2027-06-08) are unchanged.
+- The stability policy is *What 2.x promises*. The promises are the ones 1.x made; the section
+  that recorded the group-list default as an exception inside 1.x is replaced by one that says it
+  was released as a major version instead.
 
 ### Added
 - **`KeyExchangeGroups`: which key-exchange groups a context offers.**
@@ -44,29 +127,29 @@ Everything under Added is additive.
   `ClientTrust.makeTLSConfiguration(minimumVersion:applicationProtocols:keyExchangeGroups:)`, and
   read from `ServerTLSOptions.keyExchangeGroups` and `ClientTLSContext.keyExchangeGroups`. A
   reloadable server keeps its options, and so its list, across reloads. The existing initialisers
-  and `makeTLSConfiguration` are unchanged in signature; what they default to is under Changed.
+  and `makeTLSConfiguration` are unchanged in signature; what they default to is the first
+  breaking change above.
 - Handshake tests for the list, on each side against a bare swift-nio-ssl peer: a peer offering
   only X25519MLKEM768, or only secp384r1, connects, and that group is the one in the ServerHello's
   `key_share`; a peer offering only x25519, or only secp256r1, is refused (`NO_SHARED_GROUP` on the
   server, a `handshake_failure` alert at the client), and the same peer connects when the list is
   `.libraryDefault`. swift-nio-ssl does not expose the negotiated group, so the tests read it from
   the wire.
-- Two facts about TLS 1.2 the tests found and now hold: there the group list is also the list of
-  curves a certificate may be on, so (1) a TLS 1.2 client that does not offer secp384r1 cannot be
-  served a P-384 leaf on any list, and (2) a client on the restricted list does not connect to a
-  TLS 1.2-only server with a P-256 leaf. Under TLS 1.3 neither applies.
-- **`SwiftTLSKitTestSupport` issues P-384 keys.** `TestAuthority.issueLeaf(keyCurve:…)` issues a
-  leaf on the curve named, and `TestAuthority(commonName:keyCurve:…)` makes the authority's own key
-  on it; `TestKeyCurve` has `.p256` and `.p384`, and `TestLeaf.keyCurve` and
-  `TestAuthority.keyCurve` report which. A P-384 key is the next 48 bytes from the caller's
-  generator, as a P-256 key is the next 32. A P-384 authority signs with SHA-384. The existing
-  initialiser and `issueLeaf` are unchanged and still give P-256; `issueLeaf(reusingKeyOf:)` keeps
-  whichever curve the earlier leaf's key is on.
-- Tests with a P-384 leaf: loaded from disk as PKCS#8 and in the SEC 1 `EC PRIVATE KEY` form,
-  served, pinned by public key, reloaded onto from a P-256 leaf (from disk and in memory), and
-  under a P-384 authority. The public-key digests are checked against the curve's published base
-  point, not against the package. **No change to the `SwiftTLSKit` target was needed**: it never
-  assumed a curve.
+- **`SwiftTLSKitTestSupport` names the curve of a key.** `TestKeyCurve` has `.p256` and `.p384`;
+  `TestAuthority.issueLeaf(keyCurve:…)` issues a leaf on the curve named, and
+  `TestAuthority(commonName:keyCurve:…)` makes the authority's own key on it; `TestLeaf.keyCurve`
+  and `TestAuthority.keyCurve` report which. A P-384 key is the next 48 bytes from the caller's
+  generator, a P-256 key the next 32. A P-384 authority signs with SHA-384, a P-256 one with
+  SHA-256. The forms that name no curve give P-384 (the second breaking change above).
+- Tests with a P-384 leaf and, asked for by name, with a P-256 leaf (`P384LeafTests`,
+  `P256LeafTests`): loaded from disk as PKCS#8 and in the SEC 1 `EC PRIVATE KEY` form, served,
+  pinned by public key, reloaded onto from the other curve, and under an authority on the same
+  curve. The public-key digests are checked against each curve's published base point, and the
+  seeded values against a derivation made outside the package. **No change to the `SwiftTLSKit`
+  target was needed**: it never assumed a curve.
+- A test that the defaults agree: with nothing named anywhere, the default test leaf and the
+  default client meet under TLS 1.2 as well as 1.3, and a P-256 leaf asked for by name is refused
+  there (`DefaultKeyExchangeGroupTests.defaultsAgreeUnderTLS12`).
 - Tests and documentation for rolling a pinned leaf over. **`ClientTrust.pinned` already took a
   list of pins, any one of which may match, and already refused an empty list with
   `ClientTrustError.noPins` when the context is built; no API was added.** What is new is the
@@ -75,13 +158,23 @@ Everything under Added is additive.
   and a set may mix certificate and public-key pins — and a "Rolling a leaf over" section in
   *Connecting as a Client*.
 - **`cryptography-inventory.json`.** Records the one classical-algorithm use the `crypto-algorithm`
-  checker reports, with an owner and a review date (2027-06-08): `P256.Signing` in
-  `SwiftTLSKitTestSupport`'s `TestKeyMaterial.swift`, the keys of test authorities and leaves. The
-  entry says that no third party dictates this, that P-256 is still the default curve for a test
-  certificate because the seeded tests are built on it, and that this default no longer matches
-  the package's TLS defaults: under TLS 1.2 a client on the restricted group list refuses a P-256
-  leaf. Both sites are now counted as covered. No code change.
+  checker reports, with an owner and a review date: `P256.Signing` in `SwiftTLSKitTestSupport`'s
+  `TestKeyMaterial.swift`, the keys of test authorities and leaves that a test asks for on P-256.
+  No third party dictates it.
 
+### Tests
+258 tests in 23 suites on macOS arm64 with Swift 6.4.3. **Linux, the Musl build and the iOS, tvOS
+and visionOS device builds were not run for this release's changes** when this section was
+written. Changed, and why:
+- Pinned to the new default on purpose, and renamed to say so: `defaultCurveIsP384` (was
+  `defaultCurveIsUnchanged`), `defaultKeyIsTheP384ScalarFromTheGenerator` (was
+  `keyComesFromTheGenerator`, which checked the P-256 base point), and
+  `seededDefaultsAreTheDerivedP384Values`, whose expected keys and serial numbers were derived
+  outside the package.
+- Ask for a P-256 leaf by name, because a P-256 leaf is their subject: the TLS 1.2 tests in
+  `KeyExchangeGroupTests`, the rollover tests in `PinningTests`, the cross-curve tests in
+  `P384LeafTests`, and all of the new `P256LeafTests`.
+- No longer ask for a P-384 leaf as a workaround: `HandshakeTests.clientMinimumVersion`.
 
 ## [1.1.0] - 2026-11-23
 
@@ -515,7 +608,8 @@ view and SwiftMCPClient, written once. Nothing has adopted it yet.
   script it replaced, with `cp`, is `0644` and will be refused until the next renewal
   rewrites it or it is `chmod 600`ed.
 
-[Unreleased]: https://github.com/jpurnell/SwiftTLSKit/compare/1.1.0...HEAD
+[Unreleased]: https://github.com/jpurnell/SwiftTLSKit/compare/2.0.0...HEAD
+[2.0.0]: https://github.com/jpurnell/SwiftTLSKit/compare/1.1.0...2.0.0
 [1.1.0]: https://github.com/jpurnell/SwiftTLSKit/compare/1.0.1...1.1.0
 [1.0.1]: https://github.com/jpurnell/SwiftTLSKit/compare/1.0.0...1.0.1
 [1.0.0]: https://github.com/jpurnell/SwiftTLSKit/compare/1.0.0-beta.1...1.0.0

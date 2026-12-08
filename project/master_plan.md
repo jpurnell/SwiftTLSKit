@@ -80,6 +80,7 @@ Sources/SwiftTLSKit/
 ├── PrivateKeyFileDigest.swift      what the key file held, comparable and unprintable (internal)
 ├── CertificateSummary.swift        names, validity, SHA-256 fingerprints
 ├── ServerTLSContext.swift          MinimumTLSVersion, ServerTLSOptions, ServerTLSContext
+├── KeyExchangeGroups.swift         the two group lists: hybrid and P-384, or the library's
 ├── ReloadableServerTLS.swift       the current context, ReloadMode, reload, ReloadOutcome
 ├── SuggestedLogLevel.swift         info / notice / warning, with no logging dependency
 ├── ClientTrust.swift               CertificateSource, ClientTrust, resolution of roots
@@ -98,7 +99,8 @@ Sources/SwiftTLSKitTestSupport/
 ├── TestAuthority.swift             an authority, and the leaves it issues
 ├── TestLeaf.swift                  a leaf, its PEM and digests, serverContext(options:now:)
 ├── TestInstant.swift               the fixed dates, and why they are those dates
-├── TestKeyMaterial.swift           the injected generator; TestCertificateError
+├── TestKeyMaterial.swift           the injected generator; TestKeyCurve (P-256, P-384);
+│                                   TestCertificateError
 ├── SeededGenerator.swift           SplitMix64 for a test to seed; not for secrets
 └── InMemoryServerIdentity.swift    a renewable identity and a reloader, with no files
 ```
@@ -112,18 +114,19 @@ Sources/SwiftTLSKitTestSupport/
 | `LoadedServerIdentity` | An identity read from disk and found fit to serve; the only input a server context accepts |
 | `ServerIdentityError` | Typed refusals from loading: unreadable, not a regular file, too large, key permissions, key owned by another user, key in a writable directory, key with an ACL (macOS), empty or damaged chain, damaged key, key mismatch, expired, not yet valid |
 | `CertificateSummary` | Leaf subject alternative names (DNS and addresses; IPv6 as RFC 5952), validity, certificate and public-key SHA-256 |
-| `ServerTLSOptions`, `MinimumTLSVersion` | TLS 1.2 minimum (or 1.3 only), ALPN list |
+| `ServerTLSOptions`, `MinimumTLSVersion` | TLS 1.2 minimum (or 1.3 only), ALPN list, key-exchange groups |
+| `KeyExchangeGroups` | Which key-exchange groups a server or client context offers: `.postQuantumHybridAndP384` (X25519MLKEM768, secp384r1) or `.libraryDefault` (swift-nio-ssl's list). Two values, no initialiser |
 | `ServerTLSContext` | The server context and `makeHandler()` / `addHandler(to:)`. The `NIOSSLContext` is `package`-level |
 | `ReloadableServerTLS`, `ReloadMode`, `ReloadOutcome` | Owns the current context; `reload()`, `reloadIfChanged()` (chain and key file), `reloadOnEach(_:mode:report:)` |
 | `SuggestedLogLevel` | What `ReloadOutcome.suggestedLogLevel` returns: info, notice, warning |
 | `ClientTrust`, `CertificateSource` | System roots, additional roots, only roots, or pinned — never "trust anything" |
-| `CertificatePin` | SHA-256 of a certificate or of its SubjectPublicKeyInfo |
+| `CertificatePin` | SHA-256 of a certificate or of its SubjectPublicKeyInfo. `ClientTrust.pinned` takes a list, any one of which may match (how a leaf is rolled over); an empty list is `noPins` |
 | `ClientTLSContext` | The client context; `addHandlers(to:serverHostname:)` with SNI and hostname verification |
 | `ClientTrustError` | Typed client refusals, including `pinMismatch` and `noPeerCertificate` |
 | `ClientHandshakeFailure` | Classifies a failed client handshake: not trusted, hostname mismatch, pin mismatch, peer does not speak TLS, no shared version, other |
 | `BindExposure` | Classifies a bind host and TLS flag as TLS, loopback plaintext, or exposed plaintext |
 | `isLoopback(host:)` | The one definition of loopback, for a bind host or a dial host |
-| `TestAuthority`, `TestLeaf`, `TestInstant` (test support) | Certificates generated when tests run, from an injected generator, dated before Apple's 825-day rule |
+| `TestAuthority`, `TestLeaf`, `TestInstant`, `TestKeyCurve` (test support) | Certificates generated when tests run, from an injected generator, dated before Apple's 825-day rule; keys on P-256 (the default) or P-384 |
 | `InMemoryServerIdentity` (test support) | A server context and a renewable reloader built from memory |
 | `SeededGenerator` (test support) | SplitMix64 from a seed, for `TestAuthority`'s `generator:`; predictable by design, never for a secret |
 
@@ -267,6 +270,16 @@ The reasoning for each, and where the code forced a deviation from the first des
     fixes; the owner's rule is to stay current), not a finding specific to this package. No source
     or public API change; the 205 tests pass unchanged on 5.1.2. A package that depends on
     SwiftTLSKit 1.1.0 must itself allow swift-crypto 5.1.2 or later.
+- [x] **Unreleased, 2026-12-08, on `feat/pq-groups-multipin`** (not merged, not tagged) — for a
+  move away from 256-bit curves:
+  - [x] `KeyExchangeGroups`, opt-in through new forms of `ServerTLSOptions.init`,
+    `ClientTLSContext.init` and `ClientTrust.makeTLSConfiguration`; handshake tests on both sides
+    that read the negotiated group from the ServerHello, since swift-nio-ssl does not expose it
+  - [x] `SwiftTLSKitTestSupport` issues P-384 leaves and authorities (`TestKeyCurve`); a suite that
+    loads, serves, pins and reloads a P-384 leaf. The library target needed no change
+  - [x] Rollover of a pinned leaf under test and documented. The pin list and `noPins` already
+    existed (since 0.1.0); the brief this was done to said pins were single, which was not true of
+    this package
 
 ### What's Next
 - [x] ~~First adopter (see Roadmap, Phase 2). Nothing depends on this package yet.~~ — six
@@ -335,6 +348,14 @@ The reasoning for each, and where the code forced a deviation from the first des
   `quality-gate`, which is the owner's tool; the local hooks run the full gate on every commit
   and push. The repository is public (2026-11-13) so that hosted runners are available.
 - Pinning is judged after the handshake, not during it (decision 8).
+- The key-exchange group a connection negotiated is not reported: swift-nio-ssl does not expose
+  it. A refusal for want of a shared group reaches a client as `ClientHandshakeFailure.other`,
+  with BoringSSL's `SSLV3_ALERT_HANDSHAKE_FAILURE`; the enum is closed for 1.x.
+- Under TLS 1.2 the group list is also the list of curves a certificate may be on. A TLS 1.2
+  client without secp384r1 cannot be served a P-384 leaf on any list, and a client on the
+  restricted list does not connect to a TLS 1.2-only server with a P-256 leaf. Both are held by
+  tests. Which outside servers the adopters' *clients* dial, and what those servers offer, has not
+  been surveyed.
 
 ---
 
@@ -504,7 +525,11 @@ freeze; the security review; documentation), and the review found more than the 
 
 ---
 
-**Last Updated:** 2026-11-24, reconciling 1.1.0 (tagged 2026-11-23, one day late — this file was not
+**Last Updated:** 2026-12-08, for the unreleased work on `feat/pq-groups-multipin`: module tree
+(`KeyExchangeGroups.swift`, `TestKeyCurve`), Key Types (`KeyExchangeGroups`, the pin list, P-384 in
+test support), a Current Status entry, and two Known limits (the negotiated group is not
+observable through NIOSSL; the TLS 1.2 interaction between group list and leaf curve). Not
+re-audited: the adopters, none of which was built against this branch. Previous entry: 2026-11-24, reconciling 1.1.0 (tagged 2026-11-23, one day late — this file was not
 touched when the tag was cut): Technology Stack's swift-crypto line and the 0.2.0 Current Status
 bullet it had recorded both still said `3.0.0..<5.0.0`; Current Status now has a 1.1.0 bullet
 alongside 1.0.1's. Not re-audited: whether any adopter still pins below swift-crypto 5.1.2 — that

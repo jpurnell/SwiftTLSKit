@@ -189,6 +189,7 @@ let tls = try ClientTLSContext(trust: .systemRoots)
 // .additionalRoots([.pemFile("/etc/ca/dev.pem")])   system roots plus a private authority
 // .onlyRoots([.pemFile("/etc/ca/dev.pem")])         that authority and nothing else
 // .pinned([try .publicKey(sha256: "…")])            verified as usual, and the leaf must match
+// .pinned([current, next])                          either pin: how a leaf is rolled over
 
 let bootstrap = ClientBootstrap(group: group)
     .channelInitializer { channel in

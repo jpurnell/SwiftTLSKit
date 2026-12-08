@@ -41,6 +41,14 @@ server leaves on P-384. Nothing here changes what an existing caller gets.
   point, not against the package. **No change to the `SwiftTLSKit` target was needed**: it never
   assumed a curve.
 
+- Tests and documentation for rolling a pinned leaf over. **`ClientTrust.pinned` already took a
+  list of pins, any one of which may match, and already refused an empty list with
+  `ClientTrustError.noPins` when the context is built; no API was added.** What is new is the
+  rollover itself under test — a set pinning an old P-256 leaf and a new P-384 leaf accepts either
+  and refuses a third, a client left on the old pin alone is refused once the new leaf is served,
+  and a set may mix certificate and public-key pins — and a "Rolling a leaf over" section in
+  *Connecting as a Client*.
+
 ### Changed
 - `TestCertificateError.keyGenerationExhausted`'s message no longer says "P-256", since the key it
   could not make may now be either. The case and its payload are unchanged.

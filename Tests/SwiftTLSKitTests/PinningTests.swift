@@ -121,6 +121,83 @@ struct PinningTests {
         try await server.stop()
     }
 
+    // MARK: - Rolling a leaf over
+
+    /// What a client sees from a server: the certificate it was shown once connected, or the
+    /// class of failure the handshake ended in.
+    private enum Outcome: Equatable {
+        case success(String)
+        case failure(ClientHandshakeFailure)
+    }
+
+    private func outcome(of client: ClientTLSContext, against leaf: TestLeaf) async throws -> Outcome {
+        let server = try await LoopbackServer.start(serving: try context(serving: leaf))
+        let connected = await Result {
+            try await LoopbackClient.connect(port: server.port, context: client, serverHostname: "localhost")
+        }
+        let result: Outcome
+        switch connected {
+        case .success(let connection):
+            result = .success(connection.report.peerCertificateSHA256)
+            try await connection.close()
+        case .failure(let error):
+            result = .failure(ClientHandshakeFailure(error))
+        }
+        try await server.stop()
+        return result
+    }
+
+    @Test("A set pinning the old P-256 leaf and the new P-384 leaf accepts either, before and after the rollover, and nothing else")
+    func rolloverAcrossCurves() async throws {
+        let old = try authority.issueLeaf()
+        let new = try authority.issueLeaf(keyCurve: .p384)
+        let neither = try authority.issueLeaf(keyCurve: .p384)
+        let both = try pinned([
+            try CertificatePin.publicKey(sha256: old.publicKeySHA256),
+            try CertificatePin.publicKey(sha256: new.publicKeySHA256),
+        ])
+
+        #expect(try await outcome(of: both, against: old) == .success(old.certificateSHA256))
+        #expect(try await outcome(of: both, against: new) == .success(new.certificateSHA256))
+        #expect(
+            try await outcome(of: both, against: neither)
+                == .failure(
+                    .pinMismatch(
+                        certificateSHA256: neither.certificateSHA256, publicKeySHA256: neither.publicKeySHA256)))
+    }
+
+    @Test("A client still pinned to the old leaf alone is refused once the new one is served, which is why both are pinned first")
+    func singlePinDoesNotSurviveTheRollover() async throws {
+        let old = try authority.issueLeaf()
+        let new = try authority.issueLeaf(keyCurve: .p384)
+        let onlyOld = try pinned([try CertificatePin.publicKey(sha256: old.publicKeySHA256)])
+
+        #expect(try await outcome(of: onlyOld, against: old) == .success(old.certificateSHA256))
+        #expect(
+            try await outcome(of: onlyOld, against: new)
+                == .failure(.pinMismatch(certificateSHA256: new.certificateSHA256, publicKeySHA256: new.publicKeySHA256)))
+    }
+
+    @Test("A set may mix kinds: a certificate pin on the old leaf beside a public-key pin on the new one")
+    func rolloverWithMixedPinKinds() async throws {
+        let old = try authority.issueLeaf()
+        let new = try authority.issueLeaf(keyCurve: .p384)
+        let mixed = try pinned([
+            try CertificatePin.certificate(sha256: old.certificateSHA256),
+            try CertificatePin.publicKey(sha256: new.publicKeySHA256),
+        ])
+
+        #expect(try await outcome(of: mixed, against: old) == .success(old.certificateSHA256))
+        #expect(try await outcome(of: mixed, against: new) == .success(new.certificateSHA256))
+        // The old key under a new certificate matches neither: the old leaf was pinned by
+        // certificate, and that certificate is not this one.
+        let reissued = try authority.issueLeaf(reusingKeyOf: old)
+        #expect(
+            try await outcome(of: mixed, against: reissued)
+                == .failure(
+                    .pinMismatch(certificateSHA256: reissued.certificateSHA256, publicKeySHA256: old.publicKeySHA256)))
+    }
+
     @Test("A public-key pin survives a renewal that keeps the key; a certificate pin does not")
     func renewalWithSameKey() async throws {
         let original = try authority.issueLeaf()
@@ -293,6 +370,14 @@ struct PinningTests {
     @Test("A pinned trust with no pins is refused rather than read as 'no pinning'")
     func noPins() {
         #expect(throws: ClientTrustError.noPins) { try ClientTLSContext(trust: .pinned([])) }
+        #expect(throws: ClientTrustError.noPins) {
+            try ClientTLSContext(trust: .pinned([], additionalRoots: [.pem(authority.certificatePEM)]))
+        }
+        #expect(throws: ClientTrustError.noPins) {
+            try ClientTLSContext(
+                trust: .pinned([]), minimumVersion: .tls13, applicationProtocols: [],
+                keyExchangeGroups: .postQuantumHybridAndP384)
+        }
     }
 
     // MARK: - Where a pin can and cannot be enforced

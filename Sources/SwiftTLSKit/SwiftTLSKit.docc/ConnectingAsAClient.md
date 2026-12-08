@@ -107,10 +107,38 @@ func pinnedTrust(publicKeySHA256: String) throws -> ClientTrust {
 - Pin the **public key** to survive renewals that keep the key, and the **certificate** to
   require this exact issuance.
 - Several pins are alternatives. Pin the current key and its successor to rotate without an
-  outage.
+  outage. The two need not be alike: a pin on a P-256 leaf and a pin on the P-384 leaf that
+  replaces it, or a certificate pin beside a public-key pin, are one set.
+- No pins at all is ``ClientTrustError/noPins``, thrown when the context is built. An empty set
+  is never read as "no pinning".
 - The digests are the ones ``CertificateSummary/certificateSHA256`` and
   ``CertificateSummary/publicKeySHA256`` report on the server, so the value to pin can be
   read from the server's own start-up log.
+
+### Rolling a leaf over
+
+A client that pins one leaf stops connecting the moment the server serves another. To replace a
+leaf — a P-256 one with a P-384 one, say — without that:
+
+1. Issue the new leaf and take its digest (``CertificateSummary/publicKeySHA256``), without
+   serving it yet.
+2. Ship clients that pin both.
+3. Serve the new leaf. ``ReloadableServerTLS`` does that without a restart.
+4. When no client pinning only the old leaf is left, drop the old pin.
+
+```swift
+import SwiftTLSKit
+
+func rolloverTrust(currentKeySHA256: String, nextKeySHA256: String) throws -> ClientTrust {
+    .pinned([
+        try CertificatePin.publicKey(sha256: currentKeySHA256),
+        try CertificatePin.publicKey(sha256: nextKeySHA256),
+    ])
+}
+```
+
+A leaf that matches neither is ``ClientTrustError/pinMismatch(certificateSHA256:publicKeySHA256:)``,
+which says what was served.
 
 A pin never loosens anything. A certificate that matches a pin and chains to no trusted root
 is refused, as is one presented for the wrong hostname.

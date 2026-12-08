@@ -193,11 +193,13 @@ struct HandshakeTests {
 
     @Test("A client set to TLS 1.3 only is refused by a server capped at 1.2")
     func clientMinimumVersion() async throws {
-        // A P-384 leaf: this test's last step is a default client reaching a TLS 1.2 server, and
-        // under TLS 1.2 a client's group list is also the curves it accepts a certificate on. The
-        // default list has secp384r1 and not secp256r1, so a P-256 leaf is refused there, which
+        // This test's last step is a default client reaching a TLS 1.2 server, and under TLS 1.2
+        // a client's group list is also the curves it accepts a certificate on. The default list
+        // has secp384r1 and not secp256r1, and the leaf test support issues when no curve is
+        // named is on P-384, so the two meet. A P-256 leaf is refused there, which
         // `KeyExchangeGroupTests` holds and is not what this test is about.
-        let leaf = try authority.issueLeaf(keyCurve: .p384)
+        let leaf = try authority.issueLeaf()
+        #expect(leaf.keyCurve == .p384)
         let loaded = try fixture.install(leaf).load(now: TestInstant.now)
         var capped = TLSConfiguration.makeServerConfiguration(
             certificateChain: try NIOSSLCertificate.fromPEMBytes(Array(leaf.chainPEM.utf8)).map { .certificate($0) },

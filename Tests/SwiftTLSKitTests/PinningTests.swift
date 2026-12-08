@@ -149,7 +149,7 @@ struct PinningTests {
 
     @Test("A set pinning the old P-256 leaf and the new P-384 leaf accepts either, before and after the rollover, and nothing else")
     func rolloverAcrossCurves() async throws {
-        let old = try authority.issueLeaf()
+        let old = try authority.issueLeaf(keyCurve: .p256)
         let new = try authority.issueLeaf(keyCurve: .p384)
         let neither = try authority.issueLeaf(keyCurve: .p384)
         let both = try pinned([
@@ -168,7 +168,7 @@ struct PinningTests {
 
     @Test("A client still pinned to the old leaf alone is refused once the new one is served, which is why both are pinned first")
     func singlePinDoesNotSurviveTheRollover() async throws {
-        let old = try authority.issueLeaf()
+        let old = try authority.issueLeaf(keyCurve: .p256)
         let new = try authority.issueLeaf(keyCurve: .p384)
         let onlyOld = try pinned([try CertificatePin.publicKey(sha256: old.publicKeySHA256)])
 
@@ -180,7 +180,7 @@ struct PinningTests {
 
     @Test("A set may mix kinds: a certificate pin on the old leaf beside a public-key pin on the new one")
     func rolloverWithMixedPinKinds() async throws {
-        let old = try authority.issueLeaf()
+        let old = try authority.issueLeaf(keyCurve: .p256)
         let new = try authority.issueLeaf(keyCurve: .p384)
         let mixed = try pinned([
             try CertificatePin.certificate(sha256: old.certificateSHA256),

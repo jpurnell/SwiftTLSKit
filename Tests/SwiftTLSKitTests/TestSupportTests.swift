@@ -27,47 +27,12 @@ struct ScriptedGenerator: RandomNumberGenerator, Sendable {
     }
 }
 
-/// The published points of P-256, for stating which key a given scalar must produce without
-/// asking the library under test.
-enum P256Vector {
-    /// The DER that precedes the point in a P-256 SubjectPublicKeyInfo: `id-ecPublicKey` with
-    /// the `prime256v1` curve, then a BIT STRING header (RFC 5480 §2).
-    static let subjectPublicKeyInfoPrefix: [UInt8] = [
-        0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a,
-        0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
-    ]
-
-    /// The base point G — the public key of the private key 1 (FIPS 186-4 §D.1.2.3).
-    static let basePoint =
-        "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"
-        + "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
-
-    /// 2G — the public key of the private key 2. From NIST's P-256 point multiplication
-    /// vectors, and re-derived by doubling G with integer arithmetic outside this package.
-    static let twiceBasePoint =
-        "7cf27b188d034f7e8a52380304b51ac3c08969e277f21b35a60b48fc47669978"
-        + "07775510db8ed040293d9ac69f7430dbba7dade63ce982299e04b79d227873d1"
-
-    /// SHA-256 of the SubjectPublicKeyInfo whose uncompressed point is `point`, lowercase hex.
-    static func publicKeySHA256(ofPoint point: String) throws -> String {
-        var bytes = subjectPublicKeyInfoPrefix + [0x04]
-        var remaining = Substring(point)
-        while !remaining.isEmpty {
-            bytes.append(try #require(UInt8(remaining.prefix(2), radix: 16)))
-            remaining = remaining.dropFirst(2)
-        }
-        return SHA256.hash(data: bytes).map { byte in
-            let text = String(byte, radix: 16)
-            return text.count == 1 ? "0" + text : text
-        }.joined()
-    }
-}
-
 @Suite("The test-support product", .timeLimit(.minutes(1)))
 struct TestSupportTests {
     /// Words that make a valid authority key (the scalar 7) and its serial number, so that a
-    /// script can go on to say what the leaf is given.
-    private static let authorityDraws: [UInt64] = [0, 0, 0, 7, 0x1111_1111_1111_1111, 0x2222_2222_2222_2222]
+    /// script can go on to say what the leaf is given. Six words for the key: an authority made
+    /// without naming a curve is on P-384, and a P-384 scalar is 48 bytes.
+    private static let authorityDraws: [UInt64] = [0, 0, 0, 0, 0, 7, 0x1111_1111_1111_1111, 0x2222_2222_2222_2222]
 
     private func systemAuthority() throws -> TestAuthority {
         try TestAuthority(commonName: "Support Test Authority", generator: SeededGenerator(seed: TestSeed.authority))
@@ -140,32 +105,78 @@ struct TestSupportTests {
 
     // MARK: - The injected generator
 
-    /// The contract: a key's scalar is the next 32 bytes, each generated word contributing
-    /// its bytes most significant first. So the words 0, 0, 0, 1 are the private key 1, whose
-    /// public key is the curve's base point — a value published with the curve.
-    @Test("A leaf's key is the scalar the generator supplied")
-    func keyComesFromTheGenerator() throws {
+    /// The contract: a key's scalar is the next bytes drawn, each generated word contributing
+    /// its bytes most significant first, and a leaf issued without naming a curve is on P-384,
+    /// so it draws 48. The words 0, 0, 0, 0, 0, 1 are the private key 1, whose public key is
+    /// the curve's base point — a value published with the curve. (`P256LeafTests` holds the
+    /// 32-byte draw of a leaf asked for on P-256.)
+    @Test("A leaf issued without naming a curve has the 48-byte P-384 scalar the generator supplied")
+    func defaultKeyIsTheP384ScalarFromTheGenerator() throws {
         let generator = ScriptedGenerator(
-            Self.authorityDraws + [0, 0, 0, 1, 0x3333, 0x4444] + [0, 0, 0, 2], thereafter: 0x5555)
+            Self.authorityDraws + [0, 0, 0, 0, 0, 1, 0x3333, 0x4444] + [0, 0, 0, 0, 0, 2], thereafter: 0x5555)
         let authority = try TestAuthority(commonName: "Scripted", generator: generator)
 
         let first = try authority.issueLeaf()
         let second = try authority.issueLeaf()
 
-        #expect(first.publicKeySHA256 == (try P256Vector.publicKeySHA256(ofPoint: P256Vector.basePoint)))
-        #expect(second.publicKeySHA256 == (try P256Vector.publicKeySHA256(ofPoint: P256Vector.twiceBasePoint)))
+        #expect(first.keyCurve == .p384)
+        #expect(first.publicKeySHA256 == (try P384Vector.publicKeySHA256(ofPoint: P384Vector.basePoint)))
+        #expect(second.publicKeySHA256 == (try P384Vector.publicKeySHA256(ofPoint: P384Vector.twiceBasePoint)))
     }
 
-    @Test("A draw that is not a valid scalar is discarded and the next one used")
+    /// The authority's own key is drawn the same way and before anything else: the first six
+    /// words are its scalar. Here they are the private key 2, and the leaf's are the private
+    /// key 1, so the certificate the authority signs for itself carries 2G.
+    @Test("An authority made without naming a curve has the 48-byte P-384 scalar the generator supplied")
+    func defaultAuthorityKeyIsTheP384ScalarFromTheGenerator() throws {
+        let generator = ScriptedGenerator([0, 0, 0, 0, 0, 2, 0x1111, 0x2222, 0, 0, 0, 0, 0, 1], thereafter: 0x5555)
+        let authority = try TestAuthority(commonName: "Scripted", generator: generator)
+
+        #expect(authority.keyCurve == .p384)
+        #expect(
+            try TestDigest.publicKeySHA256(ofCertificatePEM: authority.certificatePEM)
+                == (try P384Vector.publicKeySHA256(ofPoint: P384Vector.twiceBasePoint)))
+        #expect(
+            try authority.issueLeaf().publicKeySHA256 == (try P384Vector.publicKeySHA256(ofPoint: P384Vector.basePoint)))
+    }
+
+    /// What the suite's seed gives now that nothing names a curve, stated from outside the
+    /// package: SplitMix64 from `TestSeed.authority`, 48 bytes as a big-endian scalar for each
+    /// key and 16 for each serial number in the order they are drawn (authority key, authority
+    /// serial, then key and serial for each leaf), the P-384 point by integer arithmetic, and
+    /// SHA-256 of its SubjectPublicKeyInfo. Through 1.1.0 the same seed gave P-256 keys from
+    /// 32-byte draws; `P256LeafTests.namingP256GivesWhatOneXGaveByDefault` holds those.
+    @Test("From a seed, the default authority and its leaves have the P-384 keys and serial numbers derived outside the package")
+    func seededDefaultsAreTheDerivedP384Values() throws {
+        let authority = try TestAuthority(commonName: "A", generator: SeededGenerator(seed: TestSeed.authority))
+        let first = try authority.issueLeaf(dnsNames: ["pin.example"])
+        let second = try authority.issueLeaf(dnsNames: ["pin.example"])
+        let authorityCertificate = try Certificate(pemEncoded: authority.certificatePEM)
+
+        #expect(
+            try TestDigest.publicKeySHA256(ofCertificatePEM: authority.certificatePEM)
+                == "d192452eee4109c43a7d9ea8330b857878ec5272c892c45216d7b97a6b4ff868")
+        #expect(TestDigest.hex(authorityCertificate.serialNumber.bytes) == "51a21af195d4a162615b6fafec2f30a7")
+        #expect(first.publicKeySHA256 == "bb88088b43be384514d7cba99653bad228cf60e6a6fc8751bb3ec8b436ec815e")
+        #expect(
+            TestDigest.hex(try Certificate(pemEncoded: first.certificatePEM).serialNumber.bytes)
+                == "5029a1b35a8ceb801caf0e74d30633d3")
+        #expect(second.publicKeySHA256 == "5e9a5d49dba9e7dcec99205a6d9a7073059ac9e831b7efb43e284f09845a2115")
+        #expect(
+            TestDigest.hex(try Certificate(pemEncoded: second.certificatePEM).serialNumber.bytes)
+                == "46d27fcc2a14909faba298cd39055de1")
+    }
+
+    @Test("A default-curve draw that is not a valid P-384 scalar is discarded and the next one used")
     func invalidScalarsAreSkipped() throws {
-        let zero: [UInt64] = [0, 0, 0, 0]
-        let aboveTheOrder: [UInt64] = [.max, .max, .max, .max]
+        let zero: [UInt64] = [0, 0, 0, 0, 0, 0]
+        let aboveTheOrder: [UInt64] = [.max, .max, .max, .max, .max, .max]
         let generator = ScriptedGenerator(
-            Self.authorityDraws + zero + aboveTheOrder + [0, 0, 0, 1], thereafter: 0x5555)
+            Self.authorityDraws + zero + aboveTheOrder + [0, 0, 0, 0, 0, 1], thereafter: 0x5555)
         let authority = try TestAuthority(commonName: "Scripted", generator: generator)
 
         #expect(
-            try authority.issueLeaf().publicKeySHA256 == (try P256Vector.publicKeySHA256(ofPoint: P256Vector.basePoint)))
+            try authority.issueLeaf().publicKeySHA256 == (try P384Vector.publicKeySHA256(ofPoint: P384Vector.basePoint)))
     }
 
     @Test("A generator that never yields a valid scalar is an error, not a loop")
@@ -181,7 +192,7 @@ struct TestSupportTests {
 
     @Test("The same generator gives the same keys, on any run")
     func sameGeneratorSameKeys() throws {
-        let script = Self.authorityDraws + [0x0123_4567_89ab_cdef, 1, 2, 3]
+        let script = Self.authorityDraws + [0x0123_4567_89ab_cdef, 1, 2, 3, 4, 5]
         let one = try TestAuthority(commonName: "Seeded", generator: ScriptedGenerator(script, thereafter: 9))
         let other = try TestAuthority(commonName: "Seeded", generator: ScriptedGenerator(script, thereafter: 9))
 
@@ -193,7 +204,7 @@ struct TestSupportTests {
     @Test("A leaf is a server certificate for the names asked for, dated before Apple's 825-day rule")
     func leafContents() throws {
         let generator = ScriptedGenerator(
-            Self.authorityDraws + [0, 0, 0, 1, 0xffff_ffff_ffff_ffff, 0x0102_0304_0506_0708], thereafter: 0x5555)
+            Self.authorityDraws + [0, 0, 0, 0, 0, 1, 0xffff_ffff_ffff_ffff, 0x0102_0304_0506_0708], thereafter: 0x5555)
         let authority = try TestAuthority(commonName: "Scripted Authority", generator: generator)
 
         let leaf = try authority.issueLeaf(dnsNames: ["localhost", "tls.example"], ipv4Addresses: [[127, 0, 0, 1]])

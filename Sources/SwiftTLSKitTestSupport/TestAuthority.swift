@@ -70,7 +70,11 @@ public struct TestAuthority: Sendable {
         key.curve
     }
 
-    /// Makes an authority with a new P-256 key and a self-signed certificate.
+    /// Makes an authority with a new P-384 key and a self-signed certificate.
+    ///
+    /// The key was on P-256 through 1.1.0. For that authority, name the curve:
+    /// ``init(commonName:keyCurve:notValidBefore:notValidAfter:generator:)`` with
+    /// ``TestKeyCurve/p256``.
     ///
     /// - Parameters:
     ///   - commonName: The authority's name, as certificates it issues will show it.
@@ -87,7 +91,7 @@ public struct TestAuthority: Sendable {
         generator: some RandomNumberGenerator & Sendable
     ) throws {
         try self.init(
-            commonName: commonName, keyCurve: .p256, notValidBefore: notValidBefore, notValidAfter: notValidAfter,
+            commonName: commonName, keyCurve: .unlessNamed, notValidBefore: notValidBefore, notValidAfter: notValidAfter,
             generator: generator)
     }
 
@@ -95,7 +99,8 @@ public struct TestAuthority: Sendable {
     ///
     /// - Parameters:
     ///   - commonName: The authority's name, as certificates it issues will show it.
-    ///   - keyCurve: The curve the authority's key is on. A P-384 authority signs with SHA-384.
+    ///   - keyCurve: The curve the authority's key is on. A P-384 authority signs with SHA-384,
+    ///     a P-256 one with SHA-256.
     ///   - notValidBefore: The start of the authority's own validity.
     ///   - notValidAfter: The end of the authority's own validity.
     ///   - generator: Where every key and serial number comes from, for this authority and
@@ -161,7 +166,11 @@ public struct TestAuthority: Sendable {
             trust: clientTrust, minimumVersion: minimumVersion, applicationProtocols: applicationProtocols)
     }
 
-    /// Issues a server certificate with a P-256 key, or with the key of an earlier leaf.
+    /// Issues a server certificate with a P-384 key, or with the key of an earlier leaf.
+    ///
+    /// A new key was on P-256 through 1.1.0. For a P-256 leaf, name the curve:
+    /// ``issueLeaf(keyCurve:dnsNames:ipv4Addresses:notValidBefore:notValidAfter:)`` with
+    /// ``TestKeyCurve/p256``.
     ///
     /// The certificate carries the server-authentication extended key usage and its names as
     /// subject alternative names, both of which Apple's policy requires of a server
@@ -176,7 +185,7 @@ public struct TestAuthority: Sendable {
     ///   - notValidAfter: The end of validity.
     ///   - previous: A leaf whose key the new certificate is to be issued for, as a renewal
     ///     that keeps its key does — on whichever curve that key is. `nil` — the default —
-    ///     generates a new P-256 key.
+    ///     generates a new P-384 key.
     /// - Returns: The certificate and its key.
     /// - Throws: ``TestCertificateError`` if the generator yields no usable key, or
     ///   swift-certificates' error if the certificate cannot be built.
@@ -188,18 +197,19 @@ public struct TestAuthority: Sendable {
         reusingKeyOf previous: TestLeaf? = nil
     ) throws -> TestLeaf {
         try issueLeaf(
-            key: try previous?.key ?? randomness.signingKey(on: .p256), dnsNames: dnsNames,
+            key: try previous?.key ?? randomness.signingKey(on: .unlessNamed), dnsNames: dnsNames,
             ipv4Addresses: ipv4Addresses, notValidBefore: notValidBefore, notValidAfter: notValidAfter)
     }
 
     /// Issues a server certificate with a new key on the curve named.
     ///
     /// As ``issueLeaf(dnsNames:ipv4Addresses:notValidBefore:notValidAfter:reusingKeyOf:)``,
-    /// whose new keys are always P-256. The certificate is signed by the authority's key,
+    /// whose new keys are always P-384. The certificate is signed by the authority's key,
     /// so with the hash that goes with the *authority's* curve whatever the leaf's.
     ///
     /// - Parameters:
-    ///   - keyCurve: The curve the leaf's key is on.
+    ///   - keyCurve: The curve the leaf's key is on. ``TestKeyCurve/p256`` for the leaf 1.x
+    ///     issued by default.
     ///   - dnsNames: The DNS names the certificate is for. The first is also its common name.
     ///   - ipv4Addresses: IPv4 addresses the certificate is for, each as four bytes.
     ///   - notValidBefore: The start of validity.

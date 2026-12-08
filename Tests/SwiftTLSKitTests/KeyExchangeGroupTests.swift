@@ -44,12 +44,16 @@ struct OfferedGroup: Sendable, CustomTestStringConvertible {
 @Suite("Key-exchange groups", .timeLimit(.minutes(1)))
 struct KeyExchangeGroupTests {
     let authority: TestAuthority
+    /// The leaf test support issues when no curve is named: on P-384.
     let leaf: TestLeaf
+    /// A leaf asked for on P-256, for the tests whose subject is what the lists do with one.
+    let p256Leaf: TestLeaf
 
     init() throws {
         authority = try TestAuthority(
             commonName: "SwiftTLSKit Test Authority", generator: SeededGenerator(seed: TestSeed.authority))
         leaf = try authority.issueLeaf()
+        p256Leaf = try authority.issueLeaf(keyCurve: .p256)
     }
 
     private func server(_ groups: KeyExchangeGroups, serving served: TestLeaf? = nil) throws -> ServerTLSContext {
@@ -158,10 +162,13 @@ struct KeyExchangeGroupTests {
 
     @Test("Under TLS 1.2 a restricted server refuses a client offering only secp256r1, which the library's list accepts")
     func restrictedServerRefusesUnderTLS12() async throws {
-        // A P-256 leaf, so that the only thing between this client and a handshake is the list.
+        // A P-256 leaf, asked for by name, so that the only thing between this client and a
+        // handshake is the list: the leaf issued by default is on P-384, which a TLS 1.2 client
+        // offering only secp256r1 cannot be served on any list (`leafCurveUnderTLS12`).
+        #expect(p256Leaf.keyCurve == .p256)
         let offer = try authority.bareClientConfiguration(
             curves: [OfferedGroup.secp256r1.curve], maximumVersion: .tlsv12)
-        let restricted = try server(.postQuantumHybridAndP384)
+        let restricted = try server(.postQuantumHybridAndP384, serving: p256Leaf)
         let (server, errors) = try await LoopbackServer.startReportingErrors { pipeline in
             try restricted.addHandler(to: pipeline)
         }
@@ -173,9 +180,10 @@ struct KeyExchangeGroupTests {
         #expect(await firstError(in: errors)?.contains(Refusal.serverNoSharedCipher) == true)
         try await server.stop()
 
-        let unrestricted = try await LoopbackServer.start(serving: try self.server(.libraryDefault))
+        let unrestricted = try await LoopbackServer.start(serving: try self.server(.libraryDefault, serving: p256Leaf))
         let client = try await LoopbackClient.connect(port: unrestricted.port, configuration: offer, serverHostname: "localhost")
         #expect(client.report.tlsVersion == .tlsv12)
+        #expect(client.report.peerCertificateSHA256 == p256Leaf.certificateSHA256)
         try await client.close()
         try await unrestricted.stop()
     }
@@ -219,10 +227,11 @@ struct KeyExchangeGroupTests {
     func restrictedClientAndTheLeafCurveUnderTLS12() async throws {
         let restricted = try client(.postQuantumHybridAndP384)
         let p384Leaf = try authority.issueLeaf(keyCurve: .p384)
-        #expect(leaf.keyCurve == .p256)
+        #expect(p256Leaf.keyCurve == .p256)
+        #expect(p384Leaf.keyCurve == .p384)
 
         for (served, maximum, expected) in [
-            (leaf, TLSVersion.tlsv13, TLSVersion.tlsv13),
+            (p256Leaf, TLSVersion.tlsv13, TLSVersion.tlsv13),
             (p384Leaf, TLSVersion.tlsv13, TLSVersion.tlsv13),
             (p384Leaf, TLSVersion.tlsv12, TLSVersion.tlsv12),
         ] {
@@ -239,7 +248,7 @@ struct KeyExchangeGroupTests {
 
         // The server is the one that notices: its only certificate is on a curve the client did
         // not list, which is `SSL_R_WRONG_CURVE`, and the client is sent the alert.
-        let bare = try leaf.bareServerContext(curves: nil, maximumVersion: .tlsv12)
+        let bare = try p256Leaf.bareServerContext(curves: nil, maximumVersion: .tlsv12)
         let (server, errors) = try await LoopbackServer.startReportingErrors { pipeline in
             try pipeline.addHandler(NIOSSLServerHandler(context: bare))
         }
@@ -253,6 +262,7 @@ struct KeyExchangeGroupTests {
         let unrestricted = try await LoopbackClient.connect(
             port: server.port, context: try client(.libraryDefault), serverHostname: "localhost")
         #expect(unrestricted.report.tlsVersion == .tlsv12)
+        #expect(unrestricted.report.peerCertificateSHA256 == p256Leaf.certificateSHA256)
         try await unrestricted.close()
         try await server.stop()
     }

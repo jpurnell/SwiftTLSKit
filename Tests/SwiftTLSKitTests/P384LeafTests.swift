@@ -7,6 +7,30 @@ import SwiftTLSKitTestSupport
 import Testing
 import X509
 
+/// SHA-256 as lowercase hex, computed by swift-crypto in the test target: the digests the tests
+/// compare the package's against.
+enum TestDigest {
+    static func hex(_ bytes: some Sequence<UInt8>) -> String {
+        bytes.map { byte in
+            let text = String(byte, radix: 16)
+            return text.count == 1 ? "0" + text : text
+        }.joined()
+    }
+
+    static func sha256Hex(_ bytes: some Sequence<UInt8>) -> String {
+        hex(SHA256.hash(data: Array(bytes)))
+    }
+
+    /// SHA-256 of the SubjectPublicKeyInfo in a PEM certificate, as swift-certificates
+    /// serialises it: the digest a public-key pin takes, for a certificate that is not a leaf
+    /// of the test-support product and so has no `publicKeySHA256` of its own.
+    static func publicKeySHA256(ofCertificatePEM pem: String) throws -> String {
+        var serializer = DER.Serializer()
+        try serializer.serialize(try Certificate(pemEncoded: pem).publicKey)
+        return sha256Hex(serializer.serializedBytes)
+    }
+}
+
 /// The published points of P-384, for stating which key a given scalar must produce without
 /// asking the library under test.
 enum P384Vector {
@@ -38,20 +62,21 @@ enum P384Vector {
             bytes.append(try #require(UInt8(remaining.prefix(2), radix: 16)))
             remaining = remaining.dropFirst(2)
         }
-        return SHA256.hash(data: bytes).map { byte in
-            let text = String(byte, radix: 16)
-            return text.count == 1 ? "0" + text : text
-        }.joined()
+        return TestDigest.sha256Hex(bytes)
     }
 }
 
 /// Nothing in SwiftTLSKit is about which curve a leaf's key is on: BoringSSL parses the key and
-/// the certificate, and the package's digests are over bytes. These tests hold it to that, with
-/// a leaf on P-384 where the rest of the suite uses P-256.
+/// the certificate, and the package's digests are over bytes. These tests hold it to that with
+/// a leaf asked for on P-384 by name. Since 2.0.0 that is also the curve a leaf is on when no
+/// curve is named, which `defaultCurveIsP384` pins; the tests here name it all the same, so
+/// that each still says what it is about if the default moves again. `P256LeafTests` is the
+/// same ground for a leaf asked for on P-256.
 @Suite("A P-384 leaf", .timeLimit(.minutes(1)))
 struct P384LeafTests {
-    /// Words that make a valid P-256 authority key (the scalar 7) and its serial number.
-    private static let authorityDraws: [UInt64] = [0, 0, 0, 7, 0x1111_1111_1111_1111, 0x2222_2222_2222_2222]
+    /// Words that make a valid authority key (the scalar 7, as the six words a P-384 key takes:
+    /// an authority made without naming a curve is on P-384) and its serial number.
+    private static let authorityDraws: [UInt64] = [0, 0, 0, 0, 0, 7, 0x1111_1111_1111_1111, 0x2222_2222_2222_2222]
     /// The scalar 1 as the six words a P-384 key takes, then a serial number.
     private static let scalarOne: [UInt64] = [0, 0, 0, 0, 0, 1, 0x3333, 0x4444]
     private static let scalarTwo: [UInt64] = [0, 0, 0, 0, 0, 2, 0x5555, 0x6666]
@@ -104,26 +129,56 @@ struct P384LeafTests {
         }
     }
 
-    @Test("The default is still P-256, for an authority and for a leaf")
-    func defaultCurveIsUnchanged() throws {
-        #expect(authority.keyCurve == .p256)
-        #expect(try authority.issueLeaf().keyCurve == .p256)
+    /// The default moved from P-256 to P-384 in 2.0.0. An authority and a leaf made without
+    /// naming a curve are on P-384, and are the same keys as ones asked for on P-384 by name
+    /// from the same seed; P-256 is still there for a test that asks for it.
+    @Test("The default is P-384, for an authority and for a leaf; P-256 is there when asked for by name")
+    func defaultCurveIsP384() throws {
+        #expect(authority.keyCurve == .p384)
+        #expect(try authority.issueLeaf().keyCurve == .p384)
+        #expect(try authority.issueLeaf(keyCurve: .p384).keyCurve == .p384)
         #expect(try authority.issueLeaf(keyCurve: .p256).keyCurve == .p256)
         #expect(TestKeyCurve.p256.description == "P-256")
         #expect(TestKeyCurve.p384.description == "P-384")
+
+        let named = try TestAuthority(
+            commonName: "SwiftTLSKit Test Authority", keyCurve: .p384,
+            generator: SeededGenerator(seed: TestSeed.authority))
+        let unnamed = try TestAuthority(
+            commonName: "SwiftTLSKit Test Authority", generator: SeededGenerator(seed: TestSeed.authority))
+        #expect(
+            try Certificate(pemEncoded: named.certificatePEM).publicKey
+                == (try Certificate(pemEncoded: unnamed.certificatePEM).publicKey))
+        #expect(try named.issueLeaf(keyCurve: .p384).publicKeySHA256 == (try unnamed.issueLeaf().publicKeySHA256))
+
+        let onP256 = try TestAuthority(
+            commonName: "SwiftTLSKit Test Authority", keyCurve: .p256,
+            generator: SeededGenerator(seed: TestSeed.authority))
+        #expect(onP256.keyCurve == .p256)
+        #expect(
+            try Certificate(pemEncoded: onP256.certificatePEM).publicKey
+                != (try Certificate(pemEncoded: unnamed.certificatePEM).publicKey))
     }
 
-    @Test("A P-384 leaf read back by swift-certificates has a P-384 key and the authority's signature algorithm")
+    /// A certificate is signed by the authority's key, so the hash is the one that goes with
+    /// the authority's curve whatever the leaf's: SHA-384 from the default authority, SHA-256
+    /// from one asked for on P-256.
+    @Test("A P-384 leaf read back by swift-certificates has a P-384 key, and the signature algorithm of the authority that issued it")
     func leafContents() throws {
         let leaf = try authority.issueLeaf(keyCurve: .p384, dnsNames: ["localhost", "tls.example"])
         let certificate = try Certificate(pemEncoded: leaf.certificatePEM)
         let key = try P384.Signing.PrivateKey(pemRepresentation: leaf.privateKeyPEM)
 
         #expect(certificate.publicKey == Certificate.PublicKey(key.publicKey))
-        #expect(certificate.signatureAlgorithm == .ecdsaWithSHA256)
+        #expect(certificate.signatureAlgorithm == .ecdsaWithSHA384)
         #expect(try certificate.extensions.subjectAlternativeNames == SubjectAlternativeNames([
             .dnsName("localhost"), .dnsName("tls.example"),
         ]))
+
+        let p256Authority = try TestAuthority(
+            commonName: "P-256 Authority", keyCurve: .p256, generator: SeededGenerator(seed: TestSeed.stranger))
+        let crossSigned = try Certificate(pemEncoded: try p256Authority.issueLeaf(keyCurve: .p384).certificatePEM)
+        #expect(crossSigned.signatureAlgorithm == .ecdsaWithSHA256)
     }
 
     @Test("A renewal that keeps the key keeps a P-384 key")
@@ -136,10 +191,12 @@ struct P384LeafTests {
         #expect(renewed.certificateSHA256 != original.certificateSHA256)
     }
 
-    @Test("A P-384 authority signs with SHA-384, and a client that trusts it accepts its P-384 leaf")
+    /// The seed is the stranger's and not the suite's: the suite's authority is itself on P-384
+    /// now, and the same seed would be the same key under another name.
+    @Test("A P-384 authority asked for by name signs with SHA-384, and a client that trusts it accepts its P-384 leaf")
     func p384Authority() async throws {
         let p384Authority = try TestAuthority(
-            commonName: "P-384 Authority", keyCurve: .p384, generator: SeededGenerator(seed: TestSeed.authority))
+            commonName: "P-384 Authority", keyCurve: .p384, generator: SeededGenerator(seed: TestSeed.stranger))
         let leaf = try p384Authority.issueLeaf(keyCurve: .p384)
 
         #expect(p384Authority.keyCurve == .p384)
@@ -206,7 +263,7 @@ struct P384LeafTests {
     @Test("A P-256 key beside a P-384 certificate is a mismatch, as any other wrong key is")
     func keyOnAnotherCurveDoesNotMatch() throws {
         let p384 = try authority.issueLeaf(keyCurve: .p384)
-        let p256 = try authority.issueLeaf()
+        let p256 = try authority.issueLeaf(keyCurve: .p256)
         let chainPath = try fixture.write(p384.chainPEM, to: "fullchain.pem", mode: 0o644)
         let keyPath = try fixture.write(p256.privateKeyPEM, to: "privkey.pem", mode: 0o600)
 
@@ -267,7 +324,8 @@ struct P384LeafTests {
 
     @Test("A reload from a P-256 leaf to a P-384 leaf on disk replaces what is served")
     func reloadAcrossCurves() async throws {
-        let old = try authority.issueLeaf()
+        let old = try authority.issueLeaf(keyCurve: .p256)
+        #expect(old.keyCurve == .p256)
         let tls = try ReloadableServerTLS(identity: try fixture.install(old), now: { TestInstant.now })
         let server = try await LoopbackServer.start { pipeline in try tls.addHandler(to: pipeline) }
         let trust = try authority.clientContext()
@@ -289,9 +347,11 @@ struct P384LeafTests {
 
     @Test("An in-memory identity renews from P-256 to P-384")
     func inMemoryReloadAcrossCurves() throws {
-        let identity = InMemoryServerIdentity(try authority.issueLeaf())
+        let old = try authority.issueLeaf(keyCurve: .p256)
+        let identity = InMemoryServerIdentity(old)
         let tls = try identity.reloadableServerTLS(now: { TestInstant.now })
         let new = try authority.issueLeaf(keyCurve: .p384)
+        #expect(tls.current.leaf.publicKeySHA256 == old.publicKeySHA256)
 
         identity.replace(with: new)
 

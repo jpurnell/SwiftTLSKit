@@ -90,6 +90,39 @@ struct DefaultKeyExchangeGroupTests {
         try await server.stop()
     }
 
+    /// Under TLS 1.2 the client's group list is also the curves it accepts a certificate on, so
+    /// the defaults have to agree with each other: the default list has secp384r1 and not
+    /// secp256r1, and the leaf issued when no curve is named is on P-384. Before 2.0.0 that
+    /// leaf was on P-256, and this handshake failed with nothing in the test saying why.
+    @Test("With nothing named anywhere, the default leaf and the default client meet under TLS 1.2 too; a P-256 leaf asked for by name does not")
+    func defaultsAgreeUnderTLS12() async throws {
+        #expect(authority.keyCurve == .p384)
+        #expect(leaf.keyCurve == .p384)
+        let byDefault = try authority.clientContext()
+
+        let capped = try leaf.bareServerContext(curves: nil, maximumVersion: .tlsv12)
+        let server = try await LoopbackServer.start { pipeline in
+            try pipeline.addHandler(NIOSSLServerHandler(context: capped))
+        }
+        let client = try await LoopbackClient.connect(port: server.port, context: byDefault, serverHostname: "localhost")
+        #expect(client.report.tlsVersion == .tlsv12)
+        #expect(client.report.peerCertificateSHA256 == leaf.certificateSHA256)
+        try await client.close()
+        try await server.stop()
+
+        let p256Leaf = try authority.issueLeaf(keyCurve: .p256)
+        let cappedP256 = try p256Leaf.bareServerContext(curves: nil, maximumVersion: .tlsv12)
+        let (other, errors) = try await LoopbackServer.startReportingErrors { pipeline in
+            try pipeline.addHandler(NIOSSLServerHandler(context: cappedP256))
+        }
+        let refusal = await handshakeFailure {
+            try await LoopbackClient.connect(port: other.port, context: byDefault, serverHostname: "localhost")
+        }
+        #expect(await firstError(in: errors)?.contains("WRONG_CURVE") == true)
+        #expect(refusal.map { String(describing: $0) }?.contains("SSLV3_ALERT_HANDSHAKE_FAILURE") == true)
+        try await other.stop()
+    }
+
     @Test("Two ends built with no list named settle on the hybrid")
     func defaultEndsUseTheHybrid() async throws {
         let server = try await LoopbackServer.start(serving: try leaf.serverContext(now: TestInstant.now))

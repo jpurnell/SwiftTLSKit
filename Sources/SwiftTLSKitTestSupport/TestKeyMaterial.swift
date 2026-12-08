@@ -28,9 +28,16 @@ extension TestCertificateError: CustomStringConvertible {
 
 /// The curve a test certificate's key is on.
 ///
-/// P-256 is what an authority and a leaf get unless a test says otherwise. P-384 is there
-/// because server certificates are moving to it, and a consumer's tests should be able to
-/// serve the kind of leaf its servers will.
+/// P-384 is what an authority and a leaf get unless a test says otherwise: it is the curve
+/// the package's own TLS defaults accept under every TLS version
+/// (``SwiftTLSKit/KeyExchangeGroups/postQuantumHybridAndP384`` has secp384r1 and not secp256r1,
+/// and under TLS 1.2 a client's group list is also the curves it accepts a certificate on).
+/// P-256 is there to be asked for, because most certificates in use are still on it and a
+/// consumer's tests should be able to serve one — including to see it refused.
+///
+/// Through 1.1.0 the default was P-256. A P-384 key draws 48 bytes from the generator where a
+/// P-256 key draws 32, so every key and serial number a seeded test derives moved with the
+/// default. Naming ``p256`` for the authority and for each leaf gives the values 1.x gave.
 ///
 /// A structure with named values and not an enumeration, so that a curve added later is an
 /// addition.
@@ -46,11 +53,15 @@ public struct TestKeyCurve: Sendable, Hashable {
         self.curve = curve
     }
 
-    /// NIST P-256 (`secp256r1`, `prime256v1`). The default.
+    /// NIST P-256 (`secp256r1`, `prime256v1`). The default through 1.1.0; since 2.0.0, only
+    /// when asked for.
     public static let p256 = TestKeyCurve(.p256)
 
-    /// NIST P-384 (`secp384r1`).
+    /// NIST P-384 (`secp384r1`). The default.
     public static let p384 = TestKeyCurve(.p384)
+
+    /// The curve an authority's or a leaf's key is on when no curve is named.
+    static let unlessNamed = TestKeyCurve.p384
 
     /// How many bytes a private key on this curve is, which is how many are drawn for one.
     var scalarByteCount: Int {

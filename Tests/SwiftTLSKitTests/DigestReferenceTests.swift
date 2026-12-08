@@ -11,8 +11,12 @@ import Testing
 ///     openssl x509 -in leaf.pem -noout -fingerprint -sha256
 ///     openssl x509 -in leaf.pem -noout -pubkey | openssl pkey -pubin -outform der | openssl dgst -sha256
 ///
-/// The certificate is a leaf the test-support product issued (seed `TestSeed.authority`, name
-/// `pin.example`). It is public, and there is no key with it.
+/// The certificate is a leaf the test-support product issued under 1.x (seed
+/// `TestSeed.authority`, name `pin.example`), when an authority and a leaf were on P-256 unless
+/// a test said otherwise. It is a fixed certificate and did not move with the default in 2.0.0;
+/// `P256LeafTests.namingP256GivesWhatOneXGaveByDefault` uses its key digest and serial number
+/// to show that asking for P-256 still issues this key. It is public, and there is no key with
+/// it.
 @Suite("Digests against openssl")
 struct DigestReferenceTests {
     private static let certificate = """

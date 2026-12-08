@@ -280,6 +280,11 @@ The reasoning for each, and where the code forced a deviation from the first des
   - [x] Rollover of a pinned leaf under test and documented. The pin list and `noPins` already
     existed (since 0.1.0); the brief this was done to said pins were single, which was not true of
     this package
+  - [x] **The restricted list is the default** (the last commit on the branch, separate so that it
+    can be dropped): a context that names no list offers X25519MLKEM768 and secp384r1 only, and
+    `.libraryDefault` is the named way back. A behaviour change inside 1.x, recorded as the one
+    exception in `StabilityPolicy.md`. **Not done before it: a survey of what the adopters'
+    clients dial.**
 
 ### What's Next
 - [x] ~~First adopter (see Roadmap, Phase 2). Nothing depends on this package yet.~~ — six

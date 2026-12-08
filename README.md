@@ -116,18 +116,19 @@ let bootstrap = ServerBootstrap(group: group)
     }
 ```
 
-To hold the server to post-quantum hybrid key exchange, with P-384 as the only classical
-fallback, name the list in its options:
+A server and a client built this way offer two key-exchange groups: X25519MLKEM768, a
+post-quantum hybrid, and secp384r1 as the only classical fallback. A peer offering only x25519
+or secp256r1 is refused in the handshake. To serve or reach such a peer, for a need you can
+name, ask for swift-nio-ssl's own list:
 
 ```swift
 let options = ServerTLSOptions(
-    minimumVersion: .tls13, applicationProtocols: [], keyExchangeGroups: .postQuantumHybridAndP384)
+    minimumVersion: .tls12, applicationProtocols: [], keyExchangeGroups: .libraryDefault)
 let tls = try ReloadableServerTLS(identity: identity, options: options, now: { Date() })
 ```
 
-That is X25519MLKEM768, then secp384r1. A client offering only x25519 or secp256r1 is refused
-in the handshake. `.libraryDefault` is swift-nio-ssl's own list, which also has those two. The
-*Serving TLS* article says what to check before restricting a server outside clients reach.
+The *Serving TLS* and *Connecting as a Client* articles say what the restricted list means for
+outside clients, for TLS 1.2, and for a client that dials servers someone else runs.
 
 `resolve` returning `nil` means no identity was configured. It does not mean "serve
 plaintext": whether to do that, and on which hosts, is the server's decision, and no message

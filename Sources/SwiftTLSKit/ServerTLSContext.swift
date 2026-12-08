@@ -30,11 +30,11 @@ public struct ServerTLSOptions: Sendable, Hashable {
     public var applicationProtocols: [String]
 
     /// The key-exchange groups offered, most preferred first.
-    /// ``KeyExchangeGroups/libraryDefault`` unless changed.
+    /// ``KeyExchangeGroups/postQuantumHybridAndP384`` unless changed.
     public var keyExchangeGroups: KeyExchangeGroups
 
-    /// Makes a set of options, with the key-exchange groups left at
-    /// ``KeyExchangeGroups/libraryDefault``.
+    /// Makes a set of options, with the key-exchange groups at
+    /// ``KeyExchangeGroups/postQuantumHybridAndP384``.
     ///
     /// - Parameters:
     ///   - minimumVersion: The oldest TLS version accepted.
@@ -51,7 +51,8 @@ public struct ServerTLSOptions: Sendable, Hashable {
     ///   - minimumVersion: The oldest TLS version accepted.
     ///   - applicationProtocols: The ALPN protocols offered, most preferred first.
     ///   - keyExchangeGroups: The groups offered. ``KeyExchangeGroups/postQuantumHybridAndP384``
-    ///     refuses a client that can only do x25519 or secp256r1.
+    ///     refuses a client that can only do x25519 or secp256r1;
+    ///     ``KeyExchangeGroups/libraryDefault`` is how to serve one.
     public init(
         minimumVersion: MinimumTLSVersion,
         applicationProtocols: [String],

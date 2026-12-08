@@ -43,8 +43,8 @@ public struct ClientTLSContext: Sendable {
     private let sslContext: NIOSSLContext
     private let pins: [CertificatePin]
 
-    /// Reads the trust's roots and builds the context, with the key-exchange groups left at
-    /// ``KeyExchangeGroups/libraryDefault``.
+    /// Reads the trust's roots and builds the context, with the key-exchange groups at
+    /// ``KeyExchangeGroups/postQuantumHybridAndP384``.
     ///
     /// - Parameters:
     ///   - trust: What to trust.
@@ -70,7 +70,8 @@ public struct ClientTLSContext: Sendable {
     ///   - applicationProtocols: The ALPN protocols offered, most preferred first.
     ///   - keyExchangeGroups: The groups offered. With
     ///     ``KeyExchangeGroups/postQuantumHybridAndP384`` a server that can only do x25519 or
-    ///     secp256r1 refuses the handshake.
+    ///     secp256r1 refuses the handshake; ``KeyExchangeGroups/libraryDefault`` is how to reach
+    ///     one.
     /// - Throws: ``ClientTrustError`` if a root cannot be read or the TLS library refuses the
     ///   configuration.
     public init(

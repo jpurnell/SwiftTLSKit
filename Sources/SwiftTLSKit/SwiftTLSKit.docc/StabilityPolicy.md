@@ -66,6 +66,14 @@ is refused for was settled first. ``ServerIdentity/load(now:)`` refuses a privat
 - is in, or below, a directory that its group or others can write, unless that directory has the
   sticky bit.
 
+## Behaviour that was made stricter after 1.0
+
+One, and it is the exception the section above was written to avoid. A context built without
+naming its key-exchange groups offered swift-nio-ssl's list through 1.1.0, and offers
+``KeyExchangeGroups/postQuantumHybridAndP384`` after it. A peer with only x25519 or secp256r1,
+which used to connect, is refused in the handshake. No signature changed; the way back is
+``KeyExchangeGroups/libraryDefault``, named where the context is built.
+
 ## Limits that are not defects
 
 The package does not claim these, and says so:

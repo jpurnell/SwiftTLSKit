@@ -5,7 +5,34 @@ All notable changes to SwiftTLSKit will be documented in this file.
 ## [Unreleased]
 
 Additions for a move away from 256-bit elliptic curves: a restricted key-exchange group list, and
-server leaves on P-384. Nothing here changes what an existing caller gets.
+server leaves on P-384. **One behaviour change, under Changed: the restricted list is the default.**
+Everything under Added is additive.
+
+### Changed
+- **BEHAVIOUR CHANGE: a context that names no key-exchange groups now offers X25519MLKEM768 and
+  secp384r1 only.** It used to offer swift-nio-ssl's list, which also has x25519 and secp256r1.
+  This applies to `ServerTLSOptions()` and so to every `ServerTLSContext` and `ReloadableServerTLS`
+  built with default options, to `ClientTLSContext(trust:minimumVersion:applicationProtocols:)`, to
+  `ClientTrust.makeTLSConfiguration(minimumVersion:applicationProtocols:)`, and to the test-support
+  contexts built on them. No signature changed, so nothing stops compiling; what changes is which
+  handshakes succeed:
+  - **A server refuses a client that offers only x25519 or secp256r1** (`handshake_failure`).
+    curl, Python on OpenSSL and on LibreSSL 2.8.3, and URLSession on macOS 15 and 27 connected to
+    a server offering only these two groups on 2026-12-07. No other client has been tried.
+  - **A client is refused by a server that offers only x25519 or secp256r1**, and, under TLS 1.2
+    only, does not connect to a server whose leaf is on P-256. **This is the larger risk and has
+    not been surveyed:** a client that dials a server someone else runs depends on what that
+    server offers.
+  - To opt back, name the library's list where the context is built:
+    `ServerTLSOptions(minimumVersion:applicationProtocols:keyExchangeGroups: .libraryDefault)`,
+    `ClientTLSContext(trust:minimumVersion:applicationProtocols:keyExchangeGroups: .libraryDefault)`,
+    `makeTLSConfiguration(minimumVersion:applicationProtocols:keyExchangeGroups: .libraryDefault)`.
+  - It is a change of meaning inside 1.x, which the stability policy otherwise rules out; the
+    policy now records it as the one exception. If that is not acceptable for a minor release,
+    this is a single commit and can be dropped: the list then stays opt-in.
+  - The minimum TLS version is unchanged: TLS 1.2 unless raised.
+- `TestCertificateError.keyGenerationExhausted`'s message no longer says "P-256", since the key it
+  could not make may now be either. The case and its payload are unchanged.
 
 ### Added
 - **`KeyExchangeGroups`: which key-exchange groups a context offers.**
@@ -17,7 +44,7 @@ server leaves on P-384. Nothing here changes what an existing caller gets.
   `ClientTrust.makeTLSConfiguration(minimumVersion:applicationProtocols:keyExchangeGroups:)`, and
   read from `ServerTLSOptions.keyExchangeGroups` and `ClientTLSContext.keyExchangeGroups`. A
   reloadable server keeps its options, and so its list, across reloads. The existing initialisers
-  and `makeTLSConfiguration` are unchanged in signature and behaviour.
+  and `makeTLSConfiguration` are unchanged in signature; what they default to is under Changed.
 - Handshake tests for the list, on each side against a bare swift-nio-ssl peer: a peer offering
   only X25519MLKEM768, or only secp384r1, connects, and that group is the one in the ServerHello's
   `key_share`; a peer offering only x25519, or only secp256r1, is refused (`NO_SHARED_GROUP` on the
@@ -40,7 +67,6 @@ server leaves on P-384. Nothing here changes what an existing caller gets.
   under a P-384 authority. The public-key digests are checked against the curve's published base
   point, not against the package. **No change to the `SwiftTLSKit` target was needed**: it never
   assumed a curve.
-
 - Tests and documentation for rolling a pinned leaf over. **`ClientTrust.pinned` already took a
   list of pins, any one of which may match, and already refused an empty list with
   `ClientTrustError.noPins` when the context is built; no API was added.** What is new is the
@@ -49,9 +75,6 @@ server leaves on P-384. Nothing here changes what an existing caller gets.
   and a set may mix certificate and public-key pins — and a "Rolling a leaf over" section in
   *Connecting as a Client*.
 
-### Changed
-- `TestCertificateError.keyGenerationExhausted`'s message no longer says "P-256", since the key it
-  could not make may now be either. The case and its payload are unchanged.
 
 ## [1.1.0] - 2026-11-23
 

@@ -40,3 +40,11 @@ macOS arm64, Swift 6.4.3: 237 tests. Quality gate passed on each commit (pre-com
 - Which outside servers the adopters' clients dial, and whether they offer X25519MLKEM768 or
   secp384r1, is unknown. It matters before a client is restricted.
 - No real certificate was issued; the P-384 leaves are the test authority's.
+
+## The default, as a separate last commit
+The restricted list was then made the default (`KeyExchangeGroups.packageDefault`, one line, plus
+documentation and `DefaultKeyExchangeGroupTests`). It is the last commit on the branch so that it
+can be dropped; without it the list is opt-in and everything above still holds. It changes which
+handshakes succeed for every adopter that names no list, on the server side and on the client
+side, and the client side has not been surveyed. `StabilityPolicy.md` records it as the one
+behaviour made stricter after 1.0.

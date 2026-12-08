@@ -66,16 +66,17 @@ carry a pin, and returning one without it would be a connection that looks pinne
 
 ## Key-exchange groups
 
-A client context offers swift-nio-ssl's own list of key-exchange groups unless it is given one.
-``KeyExchangeGroups/postQuantumHybridAndP384`` narrows the offer to X25519MLKEM768 and secp384r1:
+A client context offers ``KeyExchangeGroups/postQuantumHybridAndP384`` — X25519MLKEM768 and
+secp384r1 — unless it is given another list. ``KeyExchangeGroups/libraryDefault`` widens the offer
+to swift-nio-ssl's own list, for a client that has to reach a server with neither:
 
 ```swift
 import SwiftTLSKit
 
-func restricted(trust: ClientTrust) throws -> ClientTLSContext {
+/// For a server that offers only x25519 and secp256r1. Say which, where this is called.
+func reachingAnOlderServer(trust: ClientTrust) throws -> ClientTLSContext {
     try ClientTLSContext(
-        trust: trust, minimumVersion: .tls13, applicationProtocols: [],
-        keyExchangeGroups: .postQuantumHybridAndP384)
+        trust: trust, minimumVersion: .tls12, applicationProtocols: [], keyExchangeGroups: .libraryDefault)
 }
 ```
 
@@ -84,8 +85,8 @@ A server with neither group refuses the handshake, which reaches the client as
 no case of its own, because the enumeration is closed for 1.x and the alert does not say which
 part of the offer the server disliked. Under TLS 1.2 the same list is also the curves the client
 accepts a certificate on, so a restricted client and a TLS 1.2-only server with a P-256 leaf do
-not connect. Know which servers a client dials before narrowing it: a server someone else runs
-may offer only x25519 and secp256r1.
+not connect. Know which servers a client dials: a server someone else runs may offer only x25519
+and secp256r1, and a client built without naming a list will not reach it.
 
 ``ClientTrust/makeTLSConfiguration(minimumVersion:applicationProtocols:keyExchangeGroups:)`` is the
 same choice for a library that takes a `TLSConfiguration`.

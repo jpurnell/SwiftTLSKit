@@ -6,10 +6,12 @@ import NIOSSL
 /// strong as that group. There are two lists and no way to write a third:
 ///
 /// - ``postQuantumHybridAndP384`` offers X25519MLKEM768, then secp384r1, and nothing else. A
-///   peer that can only do x25519 or secp256r1 is refused during the handshake.
+///   peer that can only do x25519 or secp256r1 is refused during the handshake. **It is what
+///   every context uses unless another list is named.**
 /// - ``libraryDefault`` leaves the choice to swift-nio-ssl, whose list also carries the two
-///   256-bit curves. It is for a server with a recorded need to serve a client that has
-///   neither of the other two.
+///   256-bit curves. It is the way back, for a server with a recorded need to serve a client
+///   that has neither of the other two, or a client that must reach such a server, and it has
+///   to be asked for by name.
 ///
 /// ```swift
 /// import SwiftTLSKit
@@ -51,7 +53,7 @@ public struct KeyExchangeGroups: Sendable, Hashable {
     public static let libraryDefault = KeyExchangeGroups(.libraryDefault)
 
     /// The list every entry point that is not given one uses.
-    static let packageDefault = KeyExchangeGroups.libraryDefault
+    static let packageDefault = KeyExchangeGroups.postQuantumHybridAndP384
 
     /// What `TLSConfiguration.curves` is set to: the groups by their IANA code points, or `nil`
     /// to leave NIOSSL's own list in place.

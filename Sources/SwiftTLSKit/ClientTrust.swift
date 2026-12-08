@@ -89,8 +89,8 @@ public enum ClientTrust: Sendable, Hashable {
     /// The NIOSSL client configuration this trust amounts to, offering the key-exchange groups
     /// named.
     ///
-    /// As ``makeTLSConfiguration(minimumVersion:applicationProtocols:)``, which leaves the
-    /// groups at ``KeyExchangeGroups/libraryDefault``.
+    /// As ``makeTLSConfiguration(minimumVersion:applicationProtocols:)``, which sets the
+    /// groups to ``KeyExchangeGroups/postQuantumHybridAndP384``.
     ///
     /// - Parameters:
     ///   - minimumVersion: The oldest TLS version accepted.

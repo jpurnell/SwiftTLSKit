@@ -56,6 +56,13 @@ it. An empty list cannot be expressed either, so there is no error for one.
 It is a structure and not an enumeration because the package's enumerations are closed for 1.x and
 this set is expected to grow. NIOSSL's `NIOTLSCurve` is not in the public interface.
 
+The restricted list is the default, and the library's is the one that has to be named. That was a
+change of behaviour inside 1.x — a caller who named no list used to get swift-nio-ssl's — and it
+was taken as a security change in the direction <doc:StabilityPolicy> allows: nothing was removed
+or renamed, and what a context accepts got narrower, not wider. What it can break is a handshake
+with a peer that has only x25519 and secp256r1, which is exactly the peer the list is for
+refusing; the way back is one argument.
+
 The existing initialisers and `makeTLSConfiguration` kept their signatures; each has a second form
 that takes the list, with no default for it, so the two never compete for the same call.
 

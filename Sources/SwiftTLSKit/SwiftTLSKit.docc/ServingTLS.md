@@ -177,24 +177,36 @@ print(strict.applicationProtocols)
 ## Key-exchange groups
 
 The handshake agrees a key-exchange group, and what it protects is only as strong as that group.
-``ServerTLSOptions/keyExchangeGroups`` says which groups the server will agree to:
+``ServerTLSOptions/keyExchangeGroups`` says which groups the server will agree to, and unless it
+is changed that is ``KeyExchangeGroups/postQuantumHybridAndP384``:
 
 ```swift
 import SwiftTLSKit
 
-let options = ServerTLSOptions(
-    minimumVersion: .tls13, applicationProtocols: [], keyExchangeGroups: .postQuantumHybridAndP384)
-print(options.keyExchangeGroups)
+print(ServerTLSOptions().keyExchangeGroups)
 // Prints "X25519MLKEM768, secp384r1"
 ```
 
 ``KeyExchangeGroups/postQuantumHybridAndP384`` is X25519MLKEM768, then secp384r1, and nothing
 else. A client that offers only x25519 or secp256r1 is refused during the handshake: it receives a
 `handshake_failure` alert, and the server's side of the connection fails with BoringSSL's
-`NO_SHARED_GROUP`. ``KeyExchangeGroups/libraryDefault`` leaves the list to swift-nio-ssl, which in
-2.37 also offers those two curves; it is what the options use unless a list is named.
+`NO_SHARED_GROUP`.
 
-Three things to know before restricting a server that outside clients reach:
+``KeyExchangeGroups/libraryDefault`` leaves the list to swift-nio-ssl, which in 2.37 also offers
+those two curves. It is the way back for a server that has to serve a client with neither of the
+other groups, and it has to be named, so that the need is written down where the server is
+configured:
+
+```swift
+import SwiftTLSKit
+
+// Recorded need: the 2019 kiosk firmware offers x25519 and secp256r1 only.
+let options = ServerTLSOptions(minimumVersion: .tls12, applicationProtocols: [], keyExchangeGroups: .libraryDefault)
+print(options.keyExchangeGroups)
+// Prints "the TLS library's default groups"
+```
+
+Three things to know about the restricted list on a server that outside clients reach:
 
 - **A client needs one of the two groups.** A TLS 1.3 client with only x25519 and secp256r1 cannot
   connect. curl, Python on OpenSSL and on LibreSSL 2.8.3, and URLSession on macOS 15 and 27

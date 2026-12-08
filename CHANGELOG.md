@@ -74,6 +74,12 @@ Everything under Added is additive.
   and refuses a third, a client left on the old pin alone is refused once the new leaf is served,
   and a set may mix certificate and public-key pins — and a "Rolling a leaf over" section in
   *Connecting as a Client*.
+- **`cryptography-inventory.json`.** Records the one classical-algorithm use the `crypto-algorithm`
+  checker reports, with an owner and a review date (2027-06-08): `P256.Signing` in
+  `SwiftTLSKitTestSupport`'s `TestKeyMaterial.swift`, the keys of test authorities and leaves. They
+  are kept so that handshakes against P-256 certificates, TLS 1.2 ones included, can still be
+  tested; the entry says that no third party dictates this and that P-256 is still the default
+  curve for a test certificate. Both sites are now counted as covered. No code change.
 
 
 ## [1.1.0] - 2026-11-23

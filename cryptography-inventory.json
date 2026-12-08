@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "test-support-p256-certificate-keys",
+      "purpose": "Private keys for the certificate authorities and server leaves that the SwiftTLSKitTestSupport product makes for tests. P-256 is the curve a test authority and leaf get unless the test asks for P-384, so that handshakes against P-256 certificates, TLS 1.2 ones included, can still be tested. Test support only: the SwiftTLSKit product creates no key.",
+      "algorithm": "ECDSA over P-256 with SHA-256 (P256.Signing). P-384 with SHA-384 is the alternative, by keyCurve: .p384.",
+      "location": "Generated in memory for each test from the random generator the test passes in. Never stored by the package, and trusted by nothing outside a test.",
+      "verifier": "The TLS peer inside the same test",
+      "dictatedBy": "No third party. Test certificates have to be able to match the certificates the package is tested against, and P-256 leaves are still in use; the P-256 default for test certificates is the package's own choice.",
+      "rotation": "None needed: a key lasts for one test.",
+      "owner": "package maintainer",
+      "reviewBy": "2027-06-08",
+      "sourcePatterns": ["Sources/SwiftTLSKitTestSupport/TestKeyMaterial.swift"]
+    }
+  ]
+}

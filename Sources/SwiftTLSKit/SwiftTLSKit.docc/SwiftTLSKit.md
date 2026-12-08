@@ -59,6 +59,7 @@ a private key on disk.
 - ``ServerTLSContext``
 - ``ServerTLSOptions``
 - ``MinimumTLSVersion``
+- ``KeyExchangeGroups``
 
 ### Reloading without restarting
 

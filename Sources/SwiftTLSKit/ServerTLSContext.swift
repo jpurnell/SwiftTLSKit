@@ -29,14 +29,37 @@ public struct ServerTLSOptions: Sendable, Hashable {
     /// The ALPN protocols offered, most preferred first. Empty — the default — offers none.
     public var applicationProtocols: [String]
 
-    /// Makes a set of options.
+    /// The key-exchange groups offered, most preferred first.
+    /// ``KeyExchangeGroups/libraryDefault`` unless changed.
+    public var keyExchangeGroups: KeyExchangeGroups
+
+    /// Makes a set of options, with the key-exchange groups left at
+    /// ``KeyExchangeGroups/libraryDefault``.
     ///
     /// - Parameters:
     ///   - minimumVersion: The oldest TLS version accepted.
     ///   - applicationProtocols: The ALPN protocols offered, most preferred first.
     public init(minimumVersion: MinimumTLSVersion = .tls12, applicationProtocols: [String] = []) {
+        self.init(
+            minimumVersion: minimumVersion, applicationProtocols: applicationProtocols,
+            keyExchangeGroups: .packageDefault)
+    }
+
+    /// Makes a set of options that names its key-exchange groups.
+    ///
+    /// - Parameters:
+    ///   - minimumVersion: The oldest TLS version accepted.
+    ///   - applicationProtocols: The ALPN protocols offered, most preferred first.
+    ///   - keyExchangeGroups: The groups offered. ``KeyExchangeGroups/postQuantumHybridAndP384``
+    ///     refuses a client that can only do x25519 or secp256r1.
+    public init(
+        minimumVersion: MinimumTLSVersion,
+        applicationProtocols: [String],
+        keyExchangeGroups: KeyExchangeGroups
+    ) {
         self.minimumVersion = minimumVersion
         self.applicationProtocols = applicationProtocols
+        self.keyExchangeGroups = keyExchangeGroups
     }
 }
 
@@ -103,6 +126,7 @@ public struct ServerTLSContext: Sendable {
             privateKey: .privateKey(identity.privateKey))
         configuration.minimumTLSVersion = options.minimumVersion.nioValue
         configuration.applicationProtocols = options.applicationProtocols
+        configuration.curves = options.keyExchangeGroups.nioCurves
         do {
             self.sslContext = try NIOSSLContext(configuration: configuration)
         } catch {

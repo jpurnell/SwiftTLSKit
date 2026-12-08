@@ -81,8 +81,34 @@ public enum ClientTrust: Sendable, Hashable {
         minimumVersion: MinimumTLSVersion = .tls12,
         applicationProtocols: [String] = []
     ) throws(ClientTrustError) -> TLSConfiguration {
+        try makeTLSConfiguration(
+            minimumVersion: minimumVersion, applicationProtocols: applicationProtocols,
+            keyExchangeGroups: .packageDefault)
+    }
+
+    /// The NIOSSL client configuration this trust amounts to, offering the key-exchange groups
+    /// named.
+    ///
+    /// As ``makeTLSConfiguration(minimumVersion:applicationProtocols:)``, which leaves the
+    /// groups at ``KeyExchangeGroups/libraryDefault``.
+    ///
+    /// - Parameters:
+    ///   - minimumVersion: The oldest TLS version accepted.
+    ///   - applicationProtocols: The ALPN protocols offered, most preferred first.
+    ///   - keyExchangeGroups: The groups offered, most preferred first.
+    /// - Returns: The configuration.
+    /// - Throws: ``ClientTrustError`` if a root cannot be read, and
+    ///   ``ClientTrustError/pinsNeedHandlers`` for ``pinned(_:additionalRoots:)``, which a
+    ///   configuration alone cannot enforce.
+    public func makeTLSConfiguration(
+        minimumVersion: MinimumTLSVersion,
+        applicationProtocols: [String],
+        keyExchangeGroups: KeyExchangeGroups
+    ) throws(ClientTrustError) -> TLSConfiguration {
         if case .pinned = self { throw .pinsNeedHandlers }
-        return try resolve().configuration(minimumVersion: minimumVersion, applicationProtocols: applicationProtocols)
+        return try resolve().configuration(
+            minimumVersion: minimumVersion, applicationProtocols: applicationProtocols,
+            keyExchangeGroups: keyExchangeGroups)
     }
 
     /// Reads every source. All or nothing: a subset of the roots someone asked for is a
@@ -161,12 +187,16 @@ struct ResolvedClientTrust: Sendable {
     var pins: [CertificatePin] = []
 
     /// The one place a client `TLSConfiguration` is built. The only fields written are the
-    /// ones that say which roots to verify against, how old a protocol to accept, and which
-    /// application protocols to offer; `certificateVerification` is never touched.
-    func configuration(minimumVersion: MinimumTLSVersion, applicationProtocols: [String]) -> TLSConfiguration {
+    /// ones that say which roots to verify against, how old a protocol to accept, which
+    /// application protocols to offer and which key-exchange groups; `certificateVerification`
+    /// is never touched.
+    func configuration(
+        minimumVersion: MinimumTLSVersion, applicationProtocols: [String], keyExchangeGroups: KeyExchangeGroups
+    ) -> TLSConfiguration {
         var configuration = TLSConfiguration.makeClientConfiguration()
         configuration.minimumTLSVersion = minimumVersion.nioValue
         configuration.applicationProtocols = applicationProtocols
+        configuration.curves = keyExchangeGroups.nioCurves
         guard !roots.isEmpty else { return configuration }
         if usesSystemRoots {
             configuration.additionalTrustRoots = [.certificates(roots)]

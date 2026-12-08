@@ -45,6 +45,25 @@ not a dependency.
 
 ``MinimumTLSVersion`` has two cases. TLS 1.0 and 1.1 are not expressible.
 
+### Key-exchange groups are two named lists
+
+``KeyExchangeGroups`` has ``KeyExchangeGroups/postQuantumHybridAndP384`` and
+``KeyExchangeGroups/libraryDefault`` and no initialiser. A caller cannot write a third list, for
+the reason ``MinimumTLSVersion`` has no case below TLS 1.2: a setting that exists is a setting
+someone will reach for, and the list a caller would write by hand is the one with x25519 back in
+it. An empty list cannot be expressed either, so there is no error for one.
+
+It is a structure and not an enumeration because the package's enumerations are closed for 1.x and
+this set is expected to grow. NIOSSL's `NIOTLSCurve` is not in the public interface.
+
+The existing initialisers and `makeTLSConfiguration` kept their signatures; each has a second form
+that takes the list, with no default for it, so the two never compete for the same call.
+
+Which group a handshake settled on is not reported, because NIOSSL does not report it: BoringSSL's
+`SSL_get_group_id` is behind a handler that does not expose its connection. The tests read the
+`key_share` extension of the ServerHello off the wire, with a reader that is itself tested against
+a ServerHello written out from RFC 8446.
+
 ## What the first adopters changed
 
 0.1.0 was designed by reading the code it replaced. Two packages then adopted it, and each
@@ -271,5 +290,8 @@ uses the string to decide *that* the peer is an address; the address checked is 
 - Checking who owns the *directories* above the key. The key's own owner is checked, and so is
   who can write to each directory above it; a directory owned by another user and not writable by
   anyone else is not examined. See <doc:StabilityPolicy>.
+- The key-exchange group a connection negotiated. NIOSSL does not expose it.
+- A handshake-failure case for "no shared key-exchange group". The server's refusal is a generic
+  `handshake_failure` alert, and ``ClientHandshakeFailure`` is closed for 1.x.
 - A way to read the peer certificate's fingerprint after a client handshake. Tests that want
   it still reach for `NIOSSLClientHandler.peerCertificate`.

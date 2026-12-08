@@ -42,6 +42,23 @@ final class ReceivedByteCounter: ChannelInboundHandler {
     }
 }
 
+/// Reports every error a server connection's pipeline raises, as text, and passes it on. Sits
+/// directly after TLS, so what it hears first is why the server's side of a handshake failed.
+final class ServerErrorReporter: ChannelInboundHandler {
+    typealias InboundIn = ByteBuffer
+
+    private let report: AsyncStream<String>.Continuation
+
+    init(report: AsyncStream<String>.Continuation) {
+        self.report = report
+    }
+
+    func errorCaught(context: ChannelHandlerContext, error: any Error) {
+        report.yield(String(describing: error))
+        context.fireErrorCaught(error)
+    }
+}
+
 /// Writes one message the moment the connection opens — before any handshake has happened.
 final class EarlyWriter: ChannelInboundHandler {
     typealias InboundIn = ByteBuffer
@@ -98,6 +115,18 @@ struct LoopbackServer {
         let server = try await start { pipeline in
             try context.addHandler(to: pipeline)
             try pipeline.addHandler(ReceivedByteCounter(report: continuation))
+        }
+        return (server, stream)
+    }
+
+    /// A server that also reports, as text, each error its side of a connection raised.
+    static func startReportingErrors(
+        addTLS: @escaping @Sendable (ChannelPipeline.SynchronousOperations) throws -> Void
+    ) async throws -> (server: LoopbackServer, errors: AsyncStream<String>) {
+        let (stream, continuation) = AsyncStream.makeStream(of: String.self)
+        let server = try await start { pipeline in
+            try addTLS(pipeline)
+            try pipeline.addHandler(ServerErrorReporter(report: continuation))
         }
         return (server, stream)
     }
@@ -330,6 +359,30 @@ struct LoopbackClient {
     static func connect(port: Int, configuration: TLSConfiguration, serverHostname: String) async throws -> LoopbackClient {
         let context = try NIOSSLContext(configuration: configuration)
         return try await connect(port: port) { pipeline in
+            try pipeline.addHandler(NIOSSLClientHandler(context: context, serverHostname: serverHostname))
+        }
+    }
+
+    /// Connects with this package's client context and also records what the server sent before
+    /// TLS read it, so that the test can read the ServerHello.
+    static func connect(
+        port: Int, context: ClientTLSContext, serverHostname: String, recording: WireRecording
+    ) async throws -> LoopbackClient {
+        try await connect(port: port) { pipeline in
+            try context.addHandlers(to: pipeline, serverHostname: serverHostname)
+            // After TLS, and at the front: the context puts TLS first, and the recorder has to
+            // be ahead of it to see the bytes still encrypted.
+            try pipeline.addHandler(WireRecorder(recording), position: .first)
+        }
+    }
+
+    /// The bare-NIOSSL client, recording what the server sent before TLS read it.
+    static func connect(
+        port: Int, configuration: TLSConfiguration, serverHostname: String, recording: WireRecording
+    ) async throws -> LoopbackClient {
+        let context = try NIOSSLContext(configuration: configuration)
+        return try await connect(port: port) { pipeline in
+            try pipeline.addHandler(WireRecorder(recording))
             try pipeline.addHandler(NIOSSLClientHandler(context: context, serverHostname: serverHostname))
         }
     }

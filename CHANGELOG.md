@@ -4,10 +4,30 @@ All notable changes to SwiftTLSKit will be documented in this file.
 
 ## [Unreleased]
 
-Additions for a move away from 256-bit elliptic curves: server leaves on P-384. Nothing here
-changes what an existing caller gets.
+Additions for a move away from 256-bit elliptic curves: a restricted key-exchange group list, and
+server leaves on P-384. Nothing here changes what an existing caller gets.
 
 ### Added
+- **`KeyExchangeGroups`: which key-exchange groups a context offers.**
+  `.postQuantumHybridAndP384` is X25519MLKEM768 then secp384r1 and nothing else; `.libraryDefault`
+  is swift-nio-ssl's own list (in 2.37: X25519MLKEM768, x25519, secp256r1, secp384r1). There are
+  those two values and no initialiser, so no third list and no empty one. It is set with
+  `ServerTLSOptions(minimumVersion:applicationProtocols:keyExchangeGroups:)`,
+  `ClientTLSContext(trust:minimumVersion:applicationProtocols:keyExchangeGroups:)` and
+  `ClientTrust.makeTLSConfiguration(minimumVersion:applicationProtocols:keyExchangeGroups:)`, and
+  read from `ServerTLSOptions.keyExchangeGroups` and `ClientTLSContext.keyExchangeGroups`. A
+  reloadable server keeps its options, and so its list, across reloads. The existing initialisers
+  and `makeTLSConfiguration` are unchanged in signature and behaviour.
+- Handshake tests for the list, on each side against a bare swift-nio-ssl peer: a peer offering
+  only X25519MLKEM768, or only secp384r1, connects, and that group is the one in the ServerHello's
+  `key_share`; a peer offering only x25519, or only secp256r1, is refused (`NO_SHARED_GROUP` on the
+  server, a `handshake_failure` alert at the client), and the same peer connects when the list is
+  `.libraryDefault`. swift-nio-ssl does not expose the negotiated group, so the tests read it from
+  the wire.
+- Two facts about TLS 1.2 the tests found and now hold: there the group list is also the list of
+  curves a certificate may be on, so (1) a TLS 1.2 client that does not offer secp384r1 cannot be
+  served a P-384 leaf on any list, and (2) a client on the restricted list does not connect to a
+  TLS 1.2-only server with a P-256 leaf. Under TLS 1.3 neither applies.
 - **`SwiftTLSKitTestSupport` issues P-384 keys.** `TestAuthority.issueLeaf(keyCurve:…)` issues a
   leaf on the curve named, and `TestAuthority(commonName:keyCurve:…)` makes the authority's own key
   on it; `TestKeyCurve` has `.p256` and `.p384`, and `TestLeaf.keyCurve` and

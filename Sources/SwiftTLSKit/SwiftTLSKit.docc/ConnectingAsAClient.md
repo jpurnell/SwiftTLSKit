@@ -64,6 +64,32 @@ func configuration(trustingPEMFile path: String) throws -> TLSConfiguration {
 It throws ``ClientTrustError/pinsNeedHandlers`` for a pinned trust. A configuration cannot
 carry a pin, and returning one without it would be a connection that looks pinned and is not.
 
+## Key-exchange groups
+
+A client context offers swift-nio-ssl's own list of key-exchange groups unless it is given one.
+``KeyExchangeGroups/postQuantumHybridAndP384`` narrows the offer to X25519MLKEM768 and secp384r1:
+
+```swift
+import SwiftTLSKit
+
+func restricted(trust: ClientTrust) throws -> ClientTLSContext {
+    try ClientTLSContext(
+        trust: trust, minimumVersion: .tls13, applicationProtocols: [],
+        keyExchangeGroups: .postQuantumHybridAndP384)
+}
+```
+
+A server with neither group refuses the handshake, which reaches the client as
+``ClientHandshakeFailure/other(_:)`` carrying BoringSSL's `SSLV3_ALERT_HANDSHAKE_FAILURE`; there is
+no case of its own, because the enumeration is closed for 1.x and the alert does not say which
+part of the offer the server disliked. Under TLS 1.2 the same list is also the curves the client
+accepts a certificate on, so a restricted client and a TLS 1.2-only server with a P-256 leaf do
+not connect. Know which servers a client dials before narrowing it: a server someone else runs
+may offer only x25519 and secp256r1.
+
+``ClientTrust/makeTLSConfiguration(minimumVersion:applicationProtocols:keyExchangeGroups:)`` is the
+same choice for a library that takes a `TLSConfiguration`.
+
 ## Pinning
 
 A pin is an extra condition on top of ordinary verification: after the chain and the hostname

@@ -37,10 +37,14 @@ public struct ClientTLSContext: Sendable {
     /// prints, without the colons — so what a client trusts can be shown and compared.
     public let rootFingerprints: [String]
 
+    /// The key-exchange groups this context offers, most preferred first.
+    public let keyExchangeGroups: KeyExchangeGroups
+
     private let sslContext: NIOSSLContext
     private let pins: [CertificatePin]
 
-    /// Reads the trust's roots and builds the context.
+    /// Reads the trust's roots and builds the context, with the key-exchange groups left at
+    /// ``KeyExchangeGroups/libraryDefault``.
     ///
     /// - Parameters:
     ///   - trust: What to trust.
@@ -53,15 +57,39 @@ public struct ClientTLSContext: Sendable {
         minimumVersion: MinimumTLSVersion = .tls12,
         applicationProtocols: [String] = []
     ) throws(ClientTrustError) {
+        try self.init(
+            trust: trust, minimumVersion: minimumVersion, applicationProtocols: applicationProtocols,
+            keyExchangeGroups: .packageDefault)
+    }
+
+    /// Reads the trust's roots and builds a context that names its key-exchange groups.
+    ///
+    /// - Parameters:
+    ///   - trust: What to trust.
+    ///   - minimumVersion: The oldest TLS version accepted.
+    ///   - applicationProtocols: The ALPN protocols offered, most preferred first.
+    ///   - keyExchangeGroups: The groups offered. With
+    ///     ``KeyExchangeGroups/postQuantumHybridAndP384`` a server that can only do x25519 or
+    ///     secp256r1 refuses the handshake.
+    /// - Throws: ``ClientTrustError`` if a root cannot be read or the TLS library refuses the
+    ///   configuration.
+    public init(
+        trust: ClientTrust,
+        minimumVersion: MinimumTLSVersion,
+        applicationProtocols: [String],
+        keyExchangeGroups: KeyExchangeGroups
+    ) throws(ClientTrustError) {
         let resolved = try trust.resolve()
         let configuration = resolved.configuration(
-            minimumVersion: minimumVersion, applicationProtocols: applicationProtocols)
+            minimumVersion: minimumVersion, applicationProtocols: applicationProtocols,
+            keyExchangeGroups: keyExchangeGroups)
         do {
             self.sslContext = try NIOSSLContext(configuration: configuration)
         } catch {
             throw .contextRejected(reason: String(describing: error))
         }
         self.trust = trust
+        self.keyExchangeGroups = keyExchangeGroups
         self.rootFingerprints = resolved.rootFingerprints
         self.pins = resolved.pins
     }

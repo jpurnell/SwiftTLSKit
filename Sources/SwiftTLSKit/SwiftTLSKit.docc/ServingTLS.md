@@ -174,6 +174,41 @@ print(strict.applicationProtocols)
 // Prints "["h2", "http/1.1"]"
 ```
 
+## Key-exchange groups
+
+The handshake agrees a key-exchange group, and what it protects is only as strong as that group.
+``ServerTLSOptions/keyExchangeGroups`` says which groups the server will agree to:
+
+```swift
+import SwiftTLSKit
+
+let options = ServerTLSOptions(
+    minimumVersion: .tls13, applicationProtocols: [], keyExchangeGroups: .postQuantumHybridAndP384)
+print(options.keyExchangeGroups)
+// Prints "X25519MLKEM768, secp384r1"
+```
+
+``KeyExchangeGroups/postQuantumHybridAndP384`` is X25519MLKEM768, then secp384r1, and nothing
+else. A client that offers only x25519 or secp256r1 is refused during the handshake: it receives a
+`handshake_failure` alert, and the server's side of the connection fails with BoringSSL's
+`NO_SHARED_GROUP`. ``KeyExchangeGroups/libraryDefault`` leaves the list to swift-nio-ssl, which in
+2.37 also offers those two curves; it is what the options use unless a list is named.
+
+Three things to know before restricting a server that outside clients reach:
+
+- **A client needs one of the two groups.** A TLS 1.3 client with only x25519 and secp256r1 cannot
+  connect. curl, Python on OpenSSL and on LibreSSL 2.8.3, and URLSession on macOS 15 and 27
+  connected to a server offering only these two when that was tried on 2026-12-07; no other client
+  has been tried.
+- **TLS 1.2 has no hybrid**, so on this list a TLS 1.2 handshake is secp384r1 or nothing.
+- **Under TLS 1.2 the group list is also the list of curves a certificate may be on.** A TLS 1.2
+  client that does not offer secp384r1 cannot be served a P-384 leaf, whatever the server's list
+  (BoringSSL: `WRONG_CURVE`); and a client on the restricted list will not accept a P-256 leaf from
+  a server that speaks only TLS 1.2. Under TLS 1.3 the two are independent.
+
+The package cannot report which group a connection settled on: swift-nio-ssl does not expose it.
+The package's tests read it from the ServerHello on the wire.
+
 ## Plaintext, and where it is bound
 
 When there is no identity, ``BindExposure`` says what the plaintext listener exposes. It

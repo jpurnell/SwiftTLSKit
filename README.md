@@ -239,6 +239,8 @@ tls.reload()
   Apple refuses a server certificate issued from 1 July 2019 with more than 825 days of
   validity whenever the system's roots are consulted, so a long-lived test certificate has to
   be dated before that; `TestInstant` has the dates and the reasoning.
+- **P-256 unless you say otherwise.** `authority.issueLeaf(keyCurve: .p384)` issues a leaf on
+  P-384, and `TestAuthority(commonName:keyCurve:generator:)` puts the authority's own key there.
 - **Files when files are the point.** `leaf.chainPEM` and `leaf.privateKeyPEM` are there for
   tests of permissions, missing files and mismatched pairs.
 

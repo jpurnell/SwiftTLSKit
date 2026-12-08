@@ -4,6 +4,27 @@ All notable changes to SwiftTLSKit will be documented in this file.
 
 ## [Unreleased]
 
+Additions for a move away from 256-bit elliptic curves: server leaves on P-384. Nothing here
+changes what an existing caller gets.
+
+### Added
+- **`SwiftTLSKitTestSupport` issues P-384 keys.** `TestAuthority.issueLeaf(keyCurve:…)` issues a
+  leaf on the curve named, and `TestAuthority(commonName:keyCurve:…)` makes the authority's own key
+  on it; `TestKeyCurve` has `.p256` and `.p384`, and `TestLeaf.keyCurve` and
+  `TestAuthority.keyCurve` report which. A P-384 key is the next 48 bytes from the caller's
+  generator, as a P-256 key is the next 32. A P-384 authority signs with SHA-384. The existing
+  initialiser and `issueLeaf` are unchanged and still give P-256; `issueLeaf(reusingKeyOf:)` keeps
+  whichever curve the earlier leaf's key is on.
+- Tests with a P-384 leaf: loaded from disk as PKCS#8 and in the SEC 1 `EC PRIVATE KEY` form,
+  served, pinned by public key, reloaded onto from a P-256 leaf (from disk and in memory), and
+  under a P-384 authority. The public-key digests are checked against the curve's published base
+  point, not against the package. **No change to the `SwiftTLSKit` target was needed**: it never
+  assumed a curve.
+
+### Changed
+- `TestCertificateError.keyGenerationExhausted`'s message no longer says "P-256", since the key it
+  could not make may now be either. The case and its payload are unchanged.
+
 ## [1.1.0] - 2026-11-23
 
 ### Changed

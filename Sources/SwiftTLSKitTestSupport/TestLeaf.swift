@@ -22,7 +22,12 @@ public struct TestLeaf: Sendable {
     /// compare it with what SwiftTLSKit reports.
     public let certificateSHA256: String
 
-    let key: P256.Signing.PrivateKey
+    let key: TestSigningKey
+
+    /// The curve the leaf's key is on.
+    public var keyCurve: TestKeyCurve {
+        key.curve
+    }
 
     /// The leaf's private key as unencrypted PEM: the content of certbot's `privkey.pem`.
     ///
@@ -37,7 +42,7 @@ public struct TestLeaf: Sendable {
     /// The value a ``SwiftTLSKit/CertificatePin/publicKey(sha256:)`` pin takes. Computed by
     /// swift-crypto, not by SwiftTLSKit.
     public var publicKeySHA256: String {
-        LowercaseHex.encode(SHA256.hash(data: key.publicKey.derRepresentation))
+        LowercaseHex.encode(SHA256.hash(data: key.publicKeyDER))
     }
 
     /// A server context that serves this leaf, built without writing anything to disk.

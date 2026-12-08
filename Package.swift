@@ -45,7 +45,7 @@ let package = Package(
         //
         // A range across two majors, not `from: "3.0.0"`. That floor's implied ceiling excluded
         // 4.x and pulled a consumer already on 4.5.0 back down to 3.15.1. Nothing used here —
-        // `SHA256.hash(data:)` and, in the test-support product, P-256 keys — differs between
+        // `SHA256.hash(data:)` and, in the test-support product, P-256 and P-384 keys — differs between
         // the two, and both ends of the range are built: see CHANGELOG.
         .package(url: "https://github.com/apple/swift-crypto.git", from: "5.1.2"),
         // For `SwiftTLSKitTestSupport` ONLY. Certificates and keys are generated when tests run,

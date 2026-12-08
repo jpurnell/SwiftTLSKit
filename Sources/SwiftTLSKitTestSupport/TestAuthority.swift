@@ -61,10 +61,16 @@ public struct TestAuthority: Sendable {
     public let certificateSHA256: String
 
     private let name: DistinguishedName
-    private let key: P256.Signing.PrivateKey
+    private let key: TestSigningKey
     private let randomness: InjectedRandomness
 
-    /// Makes an authority with a new key and a self-signed certificate.
+    /// The curve the authority's own key is on, which decides the hash it signs with: SHA-256
+    /// for P-256, SHA-384 for P-384.
+    public var keyCurve: TestKeyCurve {
+        key.curve
+    }
+
+    /// Makes an authority with a new P-256 key and a self-signed certificate.
     ///
     /// - Parameters:
     ///   - commonName: The authority's name, as certificates it issues will show it.
@@ -80,23 +86,46 @@ public struct TestAuthority: Sendable {
         notValidAfter: Date = TestInstant.longLivedEnd,
         generator: some RandomNumberGenerator & Sendable
     ) throws {
+        try self.init(
+            commonName: commonName, keyCurve: .p256, notValidBefore: notValidBefore, notValidAfter: notValidAfter,
+            generator: generator)
+    }
+
+    /// Makes an authority with a new key on the curve named and a self-signed certificate.
+    ///
+    /// - Parameters:
+    ///   - commonName: The authority's name, as certificates it issues will show it.
+    ///   - keyCurve: The curve the authority's key is on. A P-384 authority signs with SHA-384.
+    ///   - notValidBefore: The start of the authority's own validity.
+    ///   - notValidAfter: The end of the authority's own validity.
+    ///   - generator: Where every key and serial number comes from, for this authority and
+    ///     for every leaf it issues.
+    /// - Throws: ``TestCertificateError`` if the generator yields no usable key, or
+    ///   swift-certificates' error if the certificate cannot be built.
+    public init(
+        commonName: String,
+        keyCurve: TestKeyCurve,
+        notValidBefore: Date = TestInstant.longLivedStart,
+        notValidAfter: Date = TestInstant.longLivedEnd,
+        generator: some RandomNumberGenerator & Sendable
+    ) throws {
         let randomness = InjectedRandomness(generator)
-        let key = try randomness.signingKey()
+        let key = try randomness.signingKey(on: keyCurve)
         let name = try DistinguishedName { CommonName(commonName) }
         let certificate = try Certificate(
             version: .v3,
             serialNumber: Self.serialNumber(from: randomness),
-            publicKey: Certificate.PublicKey(key.publicKey),
+            publicKey: key.certificatePublicKey,
             notValidBefore: notValidBefore,
             notValidAfter: notValidAfter,
             issuer: name,
             subject: name,
-            signatureAlgorithm: .ecdsaWithSHA256,
+            signatureAlgorithm: keyCurve.signatureAlgorithm,
             extensions: try Certificate.Extensions {
                 Critical(BasicConstraints.isCertificateAuthority(maxPathLength: nil))
                 Critical(KeyUsage(keyCertSign: true))
             },
-            issuerPrivateKey: Certificate.PrivateKey(key))
+            issuerPrivateKey: key.certificatePrivateKey)
         self.name = name
         self.key = key
         self.randomness = randomness
@@ -132,7 +161,7 @@ public struct TestAuthority: Sendable {
             trust: clientTrust, minimumVersion: minimumVersion, applicationProtocols: applicationProtocols)
     }
 
-    /// Issues a server certificate.
+    /// Issues a server certificate with a P-256 key, or with the key of an earlier leaf.
     ///
     /// The certificate carries the server-authentication extended key usage and its names as
     /// subject alternative names, both of which Apple's policy requires of a server
@@ -146,7 +175,8 @@ public struct TestAuthority: Sendable {
     ///     still accepted where the system's roots are consulted on an Apple platform.
     ///   - notValidAfter: The end of validity.
     ///   - previous: A leaf whose key the new certificate is to be issued for, as a renewal
-    ///     that keeps its key does. `nil` — the default — generates a new key.
+    ///     that keeps its key does — on whichever curve that key is. `nil` — the default —
+    ///     generates a new P-256 key.
     /// - Returns: The certificate and its key.
     /// - Throws: ``TestCertificateError`` if the generator yields no usable key, or
     ///   swift-certificates' error if the certificate cannot be built.
@@ -157,25 +187,63 @@ public struct TestAuthority: Sendable {
         notValidAfter: Date = TestInstant.longLivedEnd,
         reusingKeyOf previous: TestLeaf? = nil
     ) throws -> TestLeaf {
-        let leafKey = try previous?.key ?? randomness.signingKey()
+        try issueLeaf(
+            key: try previous?.key ?? randomness.signingKey(on: .p256), dnsNames: dnsNames,
+            ipv4Addresses: ipv4Addresses, notValidBefore: notValidBefore, notValidAfter: notValidAfter)
+    }
+
+    /// Issues a server certificate with a new key on the curve named.
+    ///
+    /// As ``issueLeaf(dnsNames:ipv4Addresses:notValidBefore:notValidAfter:reusingKeyOf:)``,
+    /// whose new keys are always P-256. The certificate is signed by the authority's key,
+    /// so with the hash that goes with the *authority's* curve whatever the leaf's.
+    ///
+    /// - Parameters:
+    ///   - keyCurve: The curve the leaf's key is on.
+    ///   - dnsNames: The DNS names the certificate is for. The first is also its common name.
+    ///   - ipv4Addresses: IPv4 addresses the certificate is for, each as four bytes.
+    ///   - notValidBefore: The start of validity.
+    ///   - notValidAfter: The end of validity.
+    /// - Returns: The certificate and its key.
+    /// - Throws: ``TestCertificateError`` if the generator yields no usable key, or
+    ///   swift-certificates' error if the certificate cannot be built.
+    public func issueLeaf(
+        keyCurve: TestKeyCurve,
+        dnsNames: [String] = ["localhost"],
+        ipv4Addresses: [[UInt8]] = [],
+        notValidBefore: Date = TestInstant.longLivedStart,
+        notValidAfter: Date = TestInstant.longLivedEnd
+    ) throws -> TestLeaf {
+        try issueLeaf(
+            key: try randomness.signingKey(on: keyCurve), dnsNames: dnsNames, ipv4Addresses: ipv4Addresses,
+            notValidBefore: notValidBefore, notValidAfter: notValidAfter)
+    }
+
+    private func issueLeaf(
+        key leafKey: TestSigningKey,
+        dnsNames: [String],
+        ipv4Addresses: [[UInt8]],
+        notValidBefore: Date,
+        notValidAfter: Date
+    ) throws -> TestLeaf {
         let names = dnsNames.map { GeneralName.dnsName($0) }
             + ipv4Addresses.map { GeneralName.ipAddress(ASN1OctetString(contentBytes: $0[...])) }
         let certificate = try Certificate(
             version: .v3,
             serialNumber: Self.serialNumber(from: randomness),
-            publicKey: Certificate.PublicKey(leafKey.publicKey),
+            publicKey: leafKey.certificatePublicKey,
             notValidBefore: notValidBefore,
             notValidAfter: notValidAfter,
             issuer: name,
             subject: try DistinguishedName { CommonName(dnsNames.first ?? Self.unnamedSubject) },
-            signatureAlgorithm: .ecdsaWithSHA256,
+            signatureAlgorithm: key.curve.signatureAlgorithm,
             extensions: try Certificate.Extensions {
                 Critical(BasicConstraints.notCertificateAuthority)
                 Critical(KeyUsage(digitalSignature: true))
                 try ExtendedKeyUsage([.serverAuth])
                 SubjectAlternativeNames(names)
             },
-            issuerPrivateKey: Certificate.PrivateKey(key))
+            issuerPrivateKey: key.certificatePrivateKey)
         let certificatePEM = try certificate.serializeAsPEM().pemString
         return TestLeaf(
             certificatePEM: certificatePEM,

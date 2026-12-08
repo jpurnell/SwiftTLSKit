@@ -175,7 +175,7 @@ struct TestSupportTests {
         }
         #expect(
             TestCertificateError.keyGenerationExhausted(attempts: 16).description
-                == "The generator produced no usable P-256 private key in 16 attempts. "
+                == "The generator produced no usable private key in 16 attempts. "
                 + "It is probably not producing random bytes.")
     }
 
